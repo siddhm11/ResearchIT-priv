@@ -134,3 +134,46 @@ def test_the_new_columns_replicate():
     assert {"human", "automated", "active_s", "source", "landing"} <= set(cols)
     remote = {(t, c) for t, c, _ in turso_sync.REMOTE_COLUMNS}
     assert ("reader_days", "human") in remote and ("reader_days", "landing") in remote
+
+
+def test_left_out_rows_add_up_with_rows_restored_from_turso(db):
+    """Rows restored from Turso before the people columns existed hold NULL
+    there; they are browsers that never reported in, and every browser sits in
+    exactly one row of the left-out table (live 2026-11-30 it said 53 browsers,
+    10 yours, 0 of everything else)."""
+    async def seed():
+        async with aiosqlite.connect(db) as conn:
+            await conn.execute("INSERT INTO reader_days (day, user_id, owner, pages, human, automated) "
+                               "VALUES (date('now'), 'old', 0, 3, NULL, NULL)")
+            await conn.commit()
+    asyncio.run(seed())
+    analytics.record_beacon("both", True, {"k": "view", "p": "/", "r": ""}, HOST)     # yours ...
+    asyncio.run(analytics.flush_readers())
+    async def yesterday():                                                          # ... and once without the cookie
+        async with aiosqlite.connect(db) as conn:
+            await conn.execute("INSERT INTO reader_days (day, user_id, owner, pages, human, automated) "
+                               "VALUES (date('now', '-1 day'), 'both', 0, 1, 1, 0)")
+            await conn.commit()
+    asyncio.run(yesterday())
+    analytics.record_beacon("me", True, {"k": "view", "p": "/", "r": ""}, HOST)
+    asyncio.run(analytics.flush_readers())
+    r = asyncio.run(analytics.people_report())["recon"]
+    assert r["browsers"] == 3 and r["unverified"] == 1 and r["owner"] == 1 and r["people"] == 1
+    assert r["browsers"] == r["owner"] + r["automated"] + r["people"] + r["unverified"]
+
+
+def test_a_visitor_from_before_counting_began_is_returning(db):
+    """Someone who visited last week (no beacon then) and reports in today is a
+    returning person who came back, not a new one."""
+    async def seed():
+        async with aiosqlite.connect(db) as conn:
+            await conn.execute("INSERT INTO reader_days (day, user_id, owner, pages, human, automated) "
+                               "VALUES (date('now', '-6 day'), 'regular', 0, 2, 0, 0)")
+            await conn.commit()
+    asyncio.run(seed())
+    analytics.record_beacon("regular", False, {"k": "view", "p": "/", "r": ""}, HOST)
+    analytics.record_beacon("fresh", False, {"k": "view", "p": "/", "r": ""}, HOST)
+    asyncio.run(analytics.flush_readers())
+    rep = asyncio.run(analytics.people_report())
+    assert rep["totals"]["people"] == 2 and rep["totals"]["came_back"] == 1
+    assert rep["days"][-1]["new"] == 1 and rep["days"][-1]["returning"] == 1
