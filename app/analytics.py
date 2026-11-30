@@ -143,8 +143,13 @@ async def housekeep() -> None:
 
 # ── readers ──────────────────────────────────────────────────────────────────
 
-READER_METRICS = ("pages", "searches", "feed_pages", "opens", "saves", "passes", "asks")
+READER_METRICS = ("pages", "searches", "feed_pages", "opens", "saves", "passes", "asks",
+                  "human", "automated", "active_s")
+# Set once per reader per day, by the first beacon of the day (record_beacon).
+READER_FIRSTS = ("source", "landing")
 FLUSH_S = 60
+ACTIVE_CAP_S = 1800          # one page's reported time in view is capped at 30 minutes
+SYNTHETIC_UA = "researchit-" # our own scripts (scripts/search_check.py): never readers
 _PAPER_ACTION = re.compile(r"^/api/papers/[^/]+/(save|not-interested|ask)$")
 _NOT_PAGES = ("/api/", "/static/", "/fig/", "/healthz", "/admin", "/favicon")
 _readers: dict[tuple[str, str], dict] = {}
@@ -161,6 +166,99 @@ def count_reader(user_id: str | None, metric: str, owner: bool = False, n: int =
     row = _readers.setdefault((_today(), user_id[:64]), {"owner": False})
     row["owner"] = row["owner"] or bool(owner)
     row[metric] = row.get(metric, 0) + n
+
+
+def first_of_day(user_id: str, field: str, value: str | None) -> None:
+    """Remember `value` for today unless this reader already has one."""
+    if not user_id or field not in READER_FIRSTS or not value:
+        return
+    row = _readers.setdefault((_today(), user_id[:64]), {"owner": False})
+    row.setdefault(field, value[:40])
+
+
+def is_synthetic(request) -> bool:
+    """One of our own scripts (the nightly search check): its searches are
+    real searches, but it is not a reader and must never count as one."""
+    return (request.headers.get("user-agent") or "").lower().startswith(SYNTHETIC_UA)
+
+
+# ── where people come from ───────────────────────────────────────────────────
+# Referrer hosts, grouped. Only the group is stored, never the address.
+_SOURCES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    # AI first: gemini.google.com is Gemini, not Google search.
+    ("ai:chatgpt", ("chatgpt.com", "chat.openai.com")), ("ai:claude", ("claude.ai",)),
+    ("ai:perplexity", ("perplexity.ai",)), ("ai:gemini", ("gemini.google.com",)),
+    ("ai:copilot", ("copilot.microsoft.com",)),
+    ("search:google", ("google.",)), ("search:bing", ("bing.com",)), ("search:duckduckgo", ("duckduckgo.com",)),
+    ("search:other", ("yahoo.", "ecosia.org", "search.brave.com", "yandex.", "baidu.com", "qwant.com",
+                      "startpage.com", "kagi.com")),
+    ("social:hackernews", ("news.ycombinator.com",)), ("social:reddit", ("reddit.com",)),
+    ("social:x", ("t.co", "x.com", "twitter.com")), ("social:linkedin", ("linkedin.com", "lnkd.in")),
+    ("social:facebook", ("facebook.com", "fb.com")), ("social:bluesky", ("bsky.app",)),
+    ("social:mastodon", ("mastodon.",)), ("social:discord", ("discord.com",)), ("social:slack", ("slack.com",)),
+    ("social:whatsapp", ("whatsapp.com", "wa.me")), ("social:telegram", ("t.me", "telegram.org")),
+    ("ref:huggingface", ("huggingface.co", "hf.co")), ("ref:github", ("github.com",)),
+    ("ref:arxiv", ("arxiv.org", "alphaxiv.org")),
+)
+
+
+def traffic_source(referrer: str | None, utm_source: str | None, own_host: str) -> str:
+    """Where a visit came from: search:<engine>, ai:<engine>, social:<site>,
+    ref:<site>, other (any other site), internal (this site) or direct."""
+    utm = (utm_source or "").strip().lower()
+    if utm:
+        for group, hosts in _SOURCES:
+            name = group.split(":", 1)[1]
+            if utm == name or any(h.strip(".") in utm for h in hosts):
+                return group
+        return "other"
+    from urllib.parse import urlsplit
+    host = (urlsplit((referrer or "").strip()).hostname or "").lower()
+    if not host:
+        return "direct"
+    own = (own_host or "").split(":")[0].lower()
+    if host == own or host.endswith("." + own):
+        return "internal"
+    for group, hosts in _SOURCES:
+        for h in hosts:
+            if (host == h.strip(".") or host.endswith("." + h.strip("."))) if not h.endswith(".") \
+                    else (host.startswith(h) or ("." + h) in host):
+                return group
+    return "other"
+
+
+def record_beacon(user_id: str | None, owner: bool, data: dict, own_host: str) -> str:
+    """One report from a page's script (POST /api/v). Returns what it counted.
+
+    kind "view": the page was in view for a moment, or touched. A browser that
+    says it is automated (navigator.webdriver: Playwright, Puppeteer, Selenium)
+    counts as `automated`, never `human`. The first view of the day sets the
+    reader's source and landing page type.
+    kind "leave": seconds the page was in view, added to active_s.
+    """
+    if not user_id:
+        return "no-reader"
+    kind = data.get("k")
+    if kind == "view":
+        if data.get("wd"):
+            count_reader(user_id, "automated", owner)
+            return "automated"
+        count_reader(user_id, "human", owner)
+        from app import bots
+        src = traffic_source(data.get("r"), data.get("u"), own_host)
+        if src != "internal":
+            first_of_day(user_id, "source", src)
+        first_of_day(user_id, "landing", bots.page_type(str(data.get("p") or "/")[:200]))
+        return "human"
+    if kind == "leave":
+        try:
+            secs = int(float(data.get("s") or 0))
+        except (TypeError, ValueError):
+            return "bad"
+        if 0 < secs:
+            count_reader(user_id, "active_s", owner, min(secs, ACTIVE_CAP_S))
+            return "active"
+    return "ignored"
 
 
 def observe(request, status: int, content_type: str) -> None:
@@ -189,6 +287,10 @@ def observe(request, status: int, content_type: str) -> None:
         engine = bots.ai_referral(request)
         if engine:
             ops_digest.count(f"ai_ref:{engine}:{bots.page_type(path)}")
+    if is_synthetic(request):
+        if not path.startswith(("/static/", "/fig/", "/favicon")):
+            ops_digest.count("synthetic:requests")
+        return
     user_id = request.cookies.get(config.COOKIE_NAME)
     if not user_id:
         return                                   # a first visit; the cookie is being set now
@@ -220,17 +322,19 @@ async def flush_readers() -> None:
     _readers.clear()
     try:
         async with aiosqlite.connect(config.DB_PATH) as conn:
+            cols = READER_METRICS + READER_FIRSTS
             for (day, user_id), add in items:
                 cur = await conn.execute(
-                    f"SELECT owner, {', '.join(READER_METRICS)} FROM reader_days WHERE day = ? AND user_id = ?",
+                    f"SELECT owner, {', '.join(cols)} FROM reader_days WHERE day = ? AND user_id = ?",
                     (day, user_id))
-                row = await cur.fetchone() or (0,) + (0,) * len(READER_METRICS)
+                row = await cur.fetchone() or (0,) + (0,) * len(READER_METRICS) + (None,) * len(READER_FIRSTS)
                 values = [(row[i + 1] or 0) + add.get(m, 0) for i, m in enumerate(READER_METRICS)]
+                firsts = [row[1 + len(READER_METRICS) + i] or add.get(f) for i, f in enumerate(READER_FIRSTS)]
                 # Whole-row replace, never UPDATE: a new id is what makes turso_sync push it.
                 await conn.execute(
-                    f"INSERT OR REPLACE INTO reader_days (day, user_id, owner, {', '.join(READER_METRICS)}) "
-                    f"VALUES (?, ?, ?, {', '.join('?' * len(READER_METRICS))})",
-                    (day, user_id, 1 if (row[0] or add["owner"]) else 0, *values))
+                    f"INSERT OR REPLACE INTO reader_days (day, user_id, owner, {', '.join(cols)}) "
+                    f"VALUES (?, ?, ?, {', '.join('?' * len(cols))})",
+                    (day, user_id, 1 if (row[0] or add["owner"]) else 0, *values, *firsts))
             await conn.commit()
     except Exception as e:
         for key, add in items:
@@ -239,6 +343,9 @@ async def flush_readers() -> None:
             for m in READER_METRICS:
                 if add.get(m):
                     row[m] = row.get(m, 0) + add[m]
+            for f in READER_FIRSTS:
+                if add.get(f):
+                    row.setdefault(f, add[f])
         errors.report("analytics", "writing reader counts failed", e)
 
 
@@ -294,6 +401,9 @@ _FIRST_SEEN = """
         SELECT user_id, substr(timestamp, 1, 10) AS day FROM interactions
         UNION ALL SELECT user_id, day FROM reader_days) GROUP BY user_id"""
 _OWNERS = "SELECT DISTINCT user_id FROM reader_days WHERE owner = 1"
+# Browsers that said they were automated and never reported in as a person.
+_AUTOMATED = ("SELECT user_id FROM reader_days GROUP BY user_id "
+              "HAVING MAX(COALESCE(automated, 0)) > 0 AND MAX(COALESCE(human, 0)) = 0")
 
 
 async def readers_report(days: int = 30, include_owner: bool = False) -> dict:
@@ -425,6 +535,8 @@ _TIERS = {0: "Starter (no saves yet)", 1: "Interests", 2: "Long-term profile", 3
 async def feed_report(days: int = 30, include_owner: bool = False) -> dict:
     """What the feed showed per day and what readers did with it."""
     owner = "" if include_owner else f"AND e.user_id NOT IN ({_OWNERS})"
+    # Automated test browsers (app/routers/beacon.py) are never readers served.
+    owner += f" AND e.user_id NOT IN ({_AUTOMATED})"
     since = f"-{days - 1} day"
     joined = f"""
         FROM feed_exposures e LEFT JOIN ({_FEED_ACTED}) a
@@ -549,4 +661,116 @@ async def ai_history(limit: int = 60) -> dict:
                      "rewritten": rewrites.get(q.lower()), "overview": overviews.get(q.lower())}
                     for q, r, o, f, t, last in queries],
         "retention_days": RETENTION_DAYS,
+    }
+
+
+# ── people (verified by the page's beacon) ────────────────────────────────────
+
+ENGAGED_S = 30     # in view this long, or a search, save, question or second page, is an engaged visit
+# A reader-day that is a person: the beacon came, from a browser that never said it was automated.
+_PERSON = "r.human > 0 AND r.automated = 0"
+# r.human counts the pages that reported in, including a newcomer's first page,
+# which the server-side page count misses (the cookie is only being set then).
+_ENGAGED = (f"(r.active_s >= {ENGAGED_S} OR r.searches > 0 OR r.saves > 0 OR r.asks > 0 "
+            "OR r.human >= 2 OR r.pages >= 2 OR r.opens >= 2)")
+FEATURE_CLICKS = {"digest": ("digest", "digest_email", "since_last_visit"), "daily": ("daily_page",)}
+
+
+async def people_report(days: int = 30, include_owner: bool = False) -> dict:
+    """People (not browsers), what they did, where they came from, and the new
+    surfaces, with a reconciliation of everything left out. Pure reads."""
+    from app import ops_digest
+    owner = "" if include_owner else "AND r.owner = 0"
+    since = f"-{days - 1} day"
+    people_ids = f"SELECT DISTINCT r.user_id FROM reader_days r WHERE {_PERSON} {owner} AND r.day >= date('now', ?)"
+    async with aiosqlite.connect(config.DB_PATH) as conn:
+        verified_since = (await _all(conn, "SELECT MIN(day) FROM reader_days WHERE human > 0"))[0][0]
+        windows = {}
+        for label, back in (("today", 0), ("week", 6), ("month", days - 1)):
+            windows[label] = (await _all(conn, f"SELECT COUNT(DISTINCT r.user_id) FROM reader_days r "
+                                               f"WHERE {_PERSON} {owner} AND r.day >= date('now', ?)",
+                                         f"-{back} day"))[0][0]
+        totals = (await _all(conn, f"""
+            SELECT COUNT(*), SUM(engaged), SUM(d > 1), SUM(s > 0), SUM(o > 0), SUM(sv > 0), SUM(a > 0), SUM(act)
+            FROM (SELECT r.user_id, MAX({_ENGAGED}) engaged, COUNT(*) d, SUM(r.searches) s, SUM(r.opens) o,
+                         SUM(r.saves) sv, SUM(r.asks) a, SUM(r.active_s) act
+                  FROM reader_days r WHERE {_PERSON} {owner} AND r.day >= date('now', ?) GROUP BY r.user_id)""",
+                                 since))[0]
+        first_person = (f"SELECT user_id, MIN(day) first_day FROM reader_days r WHERE {_PERSON} "
+                        f"GROUP BY user_id")
+        per_day = await _all(conn, f"""
+            SELECT r.day, COUNT(*), SUM(f.first_day = r.day), SUM({_ENGAGED}), SUM(r.active_s),
+                   SUM(r.searches), SUM(r.opens), SUM(r.saves)
+            FROM reader_days r JOIN ({first_person}) f ON f.user_id = r.user_id
+            WHERE {_PERSON} {owner} AND r.day >= date('now', ?) GROUP BY r.day""", since)
+        sources = await _all(conn, f"""
+            SELECT COALESCE(r.source, 'unknown'), COUNT(DISTINCT r.user_id),
+                   COUNT(DISTINCT CASE WHEN {_ENGAGED} THEN r.user_id END)
+            FROM reader_days r WHERE {_PERSON} {owner} AND r.day >= date('now', ?) GROUP BY 1 ORDER BY 2 DESC""",
+                             since)
+        landings = await _all(conn, f"""
+            SELECT COALESCE(r.landing, 'unknown'), COUNT(DISTINCT r.user_id)
+            FROM reader_days r WHERE {_PERSON} {owner} AND r.day >= date('now', ?) GROUP BY 1 ORDER BY 2 DESC""",
+                              since)
+        # Everything a raw count would have called a reader, and why it isn't one here.
+        recon = (await _all(conn, """
+            SELECT COUNT(DISTINCT user_id),
+                   COUNT(DISTINCT CASE WHEN owner = 1 THEN user_id END),
+                   COUNT(DISTINCT CASE WHEN owner = 0 AND automated > 0 THEN user_id END),
+                   COUNT(DISTINCT CASE WHEN owner = 0 AND automated = 0 AND human > 0 THEN user_id END)
+            FROM reader_days WHERE day >= date('now', ?)""", since))[0]
+        unverified = (await _all(conn, """
+            SELECT COUNT(*) FROM (SELECT user_id FROM reader_days WHERE day >= date('now', ?) GROUP BY user_id
+                                  HAVING MAX(owner) = 0 AND MAX(automated) = 0 AND MAX(human) = 0)""",
+                                 since))[0][0]
+        features = {}
+        for key, policy in (("digest", "digest_v1"), ("daily", "daily_page_v1")):
+            shown = (await _all(conn, f"""
+                SELECT COUNT(DISTINCT user_id) FROM feed_exposures WHERE policy_id = ?
+                AND substr(shown_at, 1, 10) >= date('now', ?) AND user_id IN ({people_ids})""",
+                                policy, since, since))[0][0]
+            marks = ",".join("?" * len(FEATURE_CLICKS[key]))
+            clicks = (await _all(conn, f"""
+                SELECT COUNT(*), COUNT(DISTINCT user_id) FROM interactions WHERE event_type = 'click'
+                AND source IN ({marks}) AND substr(timestamp, 1, 10) >= date('now', ?)
+                AND user_id IN ({people_ids})""", *FEATURE_CLICKS[key], since, since))[0]
+            features[key] = {"people_shown": shown or 0, "clicks": clicks[0] or 0, "people_clicked": clicks[1] or 0}
+        try:
+            subs = dict(await _all(conn, "SELECT status, COUNT(*) FROM digest_subscriptions GROUP BY status"))
+        except aiosqlite.OperationalError:
+            subs = {}
+    ops = await ops_digest.last_days(days)
+    bot_fetches = sum(n for m in ops.values() for k, n in m.items() if k.startswith("bot:"))
+    synthetic = sum(n for m in ops.values() for k, n in m.items() if k == "synthetic:requests")
+    rss = sum(n for m in ops.values() for k, n in m.items() if k == "digest_rss")
+    cards: dict[str, int] = {}
+    for m in ops.values():
+        for k, n in m.items():
+            parts = k.split(":")
+            if parts[0] == "bot" and len(parts) == 4 and parts[3] == "share_card":
+                cards[parts[2]] = cards.get(parts[2], 0) + n
+    by_day = {r[0]: r for r in per_day}
+    rows = []
+    for d in _days(days):
+        r = by_day.get(d)
+        rows.append({"day": d, "people": r[1] if r else 0, "new": (r[2] or 0) if r else 0,
+                     "returning": (r[1] - (r[2] or 0)) if r else 0, "engaged": (r[3] or 0) if r else 0,
+                     "minutes": round((r[4] or 0) / 60) if r else 0, "searches": (r[5] or 0) if r else 0,
+                     "opens": (r[6] or 0) if r else 0, "saves": (r[7] or 0) if r else 0})
+    people = totals[0] or 0
+    return {
+        "verified_since": verified_since, "windows": windows, "engaged_s": ENGAGED_S,
+        "totals": {"people": people, "engaged": totals[1] or 0, "came_back": totals[2] or 0,
+                   "searched": totals[3] or 0, "opened": totals[4] or 0, "saved": totals[5] or 0,
+                   "asked": totals[6] or 0,
+                   "minutes_each": round((totals[7] or 0) / 60 / people, 1) if people else 0},
+        "days": rows,
+        "sources": [{"source": s, "people": p, "engaged": e} for s, p, e in sources],
+        "landings": [{"page": pg, "people": p} for pg, p in landings],
+        "recon": {"browsers": recon[0] or 0, "owner": recon[1] or 0, "automated": recon[2] or 0,
+                  "people": recon[3] or 0, "unverified": unverified or 0,
+                  "bot_fetches": bot_fetches, "synthetic": synthetic},
+        "features": {**features, "digest_links": sum(subs.values()), "email_active": subs.get("active", 0),
+                     "email_pending": subs.get("pending", 0), "rss_fetches": rss,
+                     "share_cards": sorted(cards.items(), key=lambda kv: -kv[1])},
     }

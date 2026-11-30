@@ -121,6 +121,14 @@ def page_type(path: str) -> str:
         return "trending"
     if path.startswith("/collections"):
         return "collection"
+    if path.startswith("/og/"):
+        return "share_card"
+    if path == "/day" or path.startswith("/day/"):
+        return "day"
+    if path.startswith("/digest"):
+        return "digest"
+    if path.startswith("/search"):
+        return "search"
     if path in ("/robots.txt", "/sitemap.xml") or path.startswith("/sitemaps/"):
         return "crawl_file"
     if path in ("/about", "/privacy", "/compare"):

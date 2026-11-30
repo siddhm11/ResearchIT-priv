@@ -106,6 +106,10 @@ async def readers_dashboard(request: Request):
     if not _owner(request):
         return HTMLResponse("Not found", status_code=404)
     data = await analytics.readers_report(include_owner=_me(request))
+    people = await analytics.people_report(include_owner=_me(request))
+    people_daily = bars([{"label": _day_label(d["day"]), "values": {"new": d["new"], "returning": d["returning"]}}
+                         for d in people["days"]], [("new", "New people"), ("returning", "Returning people")],
+                        unit="people")
     daily = bars([{"label": _day_label(d["day"]), "values": {"new": d["new"], "returning": d["returning"]}}
                   for d in data["days"]], [("new", "New readers"), ("returning", "Returning readers")],
                  unit="readers")
@@ -113,7 +117,13 @@ async def readers_dashboard(request: Request):
                      "values": {"r": m["readers"]}} for m in data["months"]],
                    [("r", "Readers who saved, passed or opened a paper")], unit="readers")
     return templates.TemplateResponse(request, "admin_readers.html", {
-        **data, "daily": daily, "monthly": monthly, "active": "readers", "owner_toggle": data["include_owner"]})
+        **data, "daily": daily, "monthly": monthly, "active": "readers", "owner_toggle": data["include_owner"],
+        "people": people, "people_daily": people_daily, "source_labels": SOURCE_LABELS})
+
+
+# How each traffic group reads on the dashboard (app/analytics.py traffic_source).
+SOURCE_LABELS = {"direct": "Direct (typed, bookmark, app, or no referrer)", "other": "Another website",
+                 "unknown": "Not recorded"}
 
 
 @router.get("/admin/searches", response_class=HTMLResponse)

@@ -265,7 +265,7 @@ TABLES: dict[str, dict] = {
         "wm_kind": "int",
         "pk": ["id"],
         "cols": ["id", "day", "user_id", "owner", "pages", "searches", "feed_pages", "opens", "saves",
-                 "passes", "asks"],
+                 "passes", "asks", "human", "automated", "active_s", "source", "landing"],
         "blobs": [],
         "paged": True,
     },
@@ -521,6 +521,11 @@ REMOTE_COLUMNS = [
     ("search_log", "rewrite_ms", "INTEGER"),
     ("search_log", "meta_ms", "INTEGER"),
     ("search_log", "gap_s", "INTEGER"),
+    ("reader_days", "human", "INTEGER"),
+    ("reader_days", "automated", "INTEGER"),
+    ("reader_days", "active_s", "INTEGER"),
+    ("reader_days", "source", "TEXT"),
+    ("reader_days", "landing", "TEXT"),
 ]
 
 

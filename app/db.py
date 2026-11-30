@@ -535,6 +535,17 @@ _MIGRATION_FOLLOWS = [
     "ALTER TABLE collection_follows ADD COLUMN updated_at TEXT",
 ]
 
+# ── People, not browsers (2026-11-30): a reader-day counts as a person only
+# when the page's script reported in from a browser that is not automated
+# (app/analytics.py record_beacon). Replicated; turso_sync adds the remote columns.
+_MIGRATION_PEOPLE = [
+    "ALTER TABLE reader_days ADD COLUMN human INTEGER DEFAULT 0",
+    "ALTER TABLE reader_days ADD COLUMN automated INTEGER DEFAULT 0",
+    "ALTER TABLE reader_days ADD COLUMN active_s INTEGER DEFAULT 0",
+    "ALTER TABLE reader_days ADD COLUMN source TEXT",
+    "ALTER TABLE reader_days ADD COLUMN landing TEXT",
+]
+
 LAYOUTS = ("list", "grid2")
 
 
@@ -565,7 +576,7 @@ async def init_db() -> None:
             except Exception:
                 pass  # Column already exists — safe to ignore
         for stmt in (_MIGRATION_REDESIGN + _MIGRATION_AI_USAGE + _MIGRATION_SEARCH_TIMES
-                     + _MIGRATION_FOLLOWS):
+                     + _MIGRATION_FOLLOWS + _MIGRATION_PEOPLE):
             try:
                 await db.execute(stmt)
             except Exception:
