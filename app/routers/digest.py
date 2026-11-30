@@ -114,6 +114,8 @@ async def digest_feed(token: str, request: Request):
     if row is None:
         return Response("Not found", status_code=404, media_type="text/plain")
     digest = await digest_svc.build(row["user_id"])
+    from app import ops_digest
+    ops_digest.count("digest_rss")          # a feed reader fetched it (/admin/readers)
     now = format_datetime(datetime.now(timezone.utc))
     items = []
     for s in digest["sections"]:

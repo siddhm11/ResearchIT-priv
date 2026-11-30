@@ -71,7 +71,7 @@ def test_a_hosted_claude_browser_counts_as_a_user_fetch():
 @pytest.mark.parametrize("path,kind", [
     ("/", "home"), ("/p/2005.11401", "paper"), ("/trending", "trending"), ("/trending/lasting", "lasting"),
     ("/trending/topics/3", "topic"), ("/collections/rag-retrieval", "collection"), ("/sitemap.xml", "crawl_file"),
-    ("/about", "about"), ("/search", "other"),
+    ("/about", "about"), ("/search", "search"),
 ])
 def test_page_types(path, kind):
     assert bots.page_type(path) == kind

@@ -15,8 +15,128 @@
 <div class="wrap wrap--wide ai-dash viz-root">
   {% include "partials/admin/nav.html" %}
 
+  {% set P = people %}
   <header class="ai-head">
     <h1>Readers</h1>
+    <p class="ai-sub">All days are UTC. {{ "Your own use is included." if include_owner else "Your own use is left out." }}</p>
+  </header>
+
+  <section class="ai-sec" aria-labelledby="p-h">
+    <h2 id="p-h">People</h2>
+    <p class="ai-note">A person is a browser whose page reported in: its script ran, the page was in view for a
+      moment or touched, and the browser did not say it was automated. Crawlers, test browsers, the nightly search
+      check and visits that left before the page drew are not people.
+      {% if P.verified_since %}Counted this way since {{ P.verified_since }}; earlier days show 0 here, so read the raw
+      counts below for them.{% else %}No page has reported in yet: this starts with the next visit.{% endif %}</p>
+    <div class="ai-kpis" aria-label="People at a glance">
+      <div class="ai-kpi"><span class="ai-kpi-label">People today</span><span class="ai-kpi-value">{{ P.windows.today | commafy }}</span></div>
+      <div class="ai-kpi"><span class="ai-kpi-label">Last 7 days</span><span class="ai-kpi-value">{{ P.windows.week | commafy }}</span></div>
+      <div class="ai-kpi"><span class="ai-kpi-label">Last 30 days</span><span class="ai-kpi-value">{{ P.windows.month | commafy }}</span></div>
+      <div class="ai-kpi"><span class="ai-kpi-label">Engaged (30 days)</span><span class="ai-kpi-value">{{ pct(P.totals.engaged, P.totals.people) }}</span></div>
+      <div class="ai-kpi"><span class="ai-kpi-label">Came back another day</span><span class="ai-kpi-value">{{ pct(P.totals.came_back, P.totals.people) }}</span></div>
+      <div class="ai-kpi"><span class="ai-kpi-label">Minutes on the site each</span><span class="ai-kpi-value">{{ P.totals.minutes_each }}</span></div>
+    </div>
+    <p class="ai-note">Engaged: in view {{ P.engaged_s }} s or more, or searched, saved, asked, or opened a second page.</p>
+
+    <div class="ai-model ai-funnel">
+      {% for label, n in [("Searched", P.totals.searched), ("Opened a paper", P.totals.opened), ("Saved a paper", P.totals.saved), ("Asked a question", P.totals.asked), ("Came back another day", P.totals.came_back)] %}
+        {% set p = ((100 * n / P.totals.people) | round | int) if P.totals.people else 0 %}
+        <div class="ai-meter-row">
+          <span class="ai-meter-label">{{ label }}</span>
+          <span class="ai-meter" aria-hidden="true"><span style="width: {{ p }}%"></span></span>
+          <span class="ai-meter-value">{{ n | commafy }} of {{ P.totals.people | commafy }} people ({{ p }}%)</span>
+        </div>
+      {% endfor %}
+    </div>
+
+    {{ bars(people_daily, "People per day, new and returning") }}
+    <details class="ai-tableview">
+      <summary>Show as a table</summary>
+      <div class="ai-table-wrap">
+        <table class="ai-table">
+          <thead><tr><th scope="col">Day</th><th scope="col">People</th><th scope="col">New</th><th scope="col">Engaged</th>
+            <th scope="col">Minutes</th><th scope="col">Searches</th><th scope="col">Papers opened</th><th scope="col">Saves</th></tr></thead>
+          <tbody>
+            {% for d in P.days | reverse %}
+              <tr><th scope="row">{{ d.day }}</th><td>{{ d.people }}</td><td>{{ d.new }}</td><td>{{ d.engaged }}</td>
+                <td>{{ d.minutes }}</td><td>{{ d.searches }}</td><td>{{ d.opens }}</td><td>{{ d.saves }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+
+    <div class="ai-split">
+      <div class="ai-table-wrap">
+        <table class="ai-table">
+          <caption class="ai-caption">Where people came from (first visit of the day)</caption>
+          <thead><tr><th scope="col">Source</th><th scope="col">People</th><th scope="col">Engaged</th></tr></thead>
+          <tbody>{% for s in P.sources %}<tr><th scope="row">{{ source_labels.get(s.source, s.source) }}</th><td>{{ s.people }}</td><td>{{ s.engaged }}</td></tr>
+          {% else %}<tr><td colspan="3">None yet.</td></tr>{% endfor %}</tbody>
+        </table>
+      </div>
+      <div class="ai-table-wrap">
+        <table class="ai-table">
+          <caption class="ai-caption">Page they landed on</caption>
+          <thead><tr><th scope="col">Page</th><th scope="col">People</th></tr></thead>
+          <tbody>{% for l in P.landings %}<tr><th scope="row">{{ l.page }}</th><td>{{ l.people }}</td></tr>
+          {% else %}<tr><td colspan="2">None yet.</td></tr>{% endfor %}</tbody>
+        </table>
+      </div>
+      <div class="ai-table-wrap">
+        <table class="ai-table">
+          <caption class="ai-caption">What was left out, last 30 days</caption>
+          <tbody>
+            <tr><th scope="row">Browsers seen (raw "readers")</th><td>{{ P.recon.browsers }}</td></tr>
+            <tr><th scope="row">Yours (preview token)</th><td>{{ P.recon.owner }}</td></tr>
+            <tr><th scope="row">Automated browsers (test tools)</th><td>{{ P.recon.automated }}</td></tr>
+            <tr><th scope="row">Never reported in (left at once, no JavaScript, unseen bots, or before {{ P.verified_since or "counting began" }})</th><td>{{ P.recon.unverified }}</td></tr>
+            <tr><th scope="row"><b>People</b></th><td><b>{{ P.recon.people }}</b></td></tr>
+            <tr><th scope="row">Crawler and bot fetches (not browsers)</th><td>{{ P.recon.bot_fetches | commafy }}</td></tr>
+            <tr><th scope="row">Our own scripts (nightly search check)</th><td>{{ P.recon.synthetic | commafy }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="ai-sec" aria-labelledby="f-h">
+    <h2 id="f-h">New features, last 30 days (people only)</h2>
+    <div class="ai-split">
+      <div class="ai-table-wrap">
+        <table class="ai-table">
+          <caption class="ai-caption">Weekly digest and "since your last visit"</caption>
+          <tbody>
+            <tr><th scope="row">People shown a digest</th><td>{{ P.features.digest.people_shown }}</td></tr>
+            <tr><th scope="row">Papers opened from it</th><td>{{ P.features.digest.clicks }} (by {{ P.features.digest.people_clicked }} people)</td></tr>
+            <tr><th scope="row">Digest links made</th><td>{{ P.features.digest_links }}</td></tr>
+            <tr><th scope="row">RSS fetches</th><td>{{ P.features.rss_fetches }}</td></tr>
+            <tr><th scope="row">Email: confirmed / waiting</th><td>{{ P.features.email_active }} / {{ P.features.email_pending }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="ai-table-wrap">
+        <table class="ai-table">
+          <caption class="ai-caption">Daily pages (/day)</caption>
+          <tbody>
+            <tr><th scope="row">People who opened one</th><td>{{ P.features.daily.people_shown }}</td></tr>
+            <tr><th scope="row">Papers opened from them</th><td>{{ P.features.daily.clicks }} (by {{ P.features.daily.people_clicked }} people)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="ai-table-wrap">
+        <table class="ai-table">
+          <caption class="ai-caption">Share cards drawn for a pasted link</caption>
+          <thead><tr><th scope="col">App</th><th scope="col">Cards</th></tr></thead>
+          <tbody>{% for name, n in P.features.share_cards %}<tr><th scope="row">{{ name }}</th><td>{{ n }}</td></tr>
+          {% else %}<tr><td colspan="2">None yet.</td></tr>{% endfor %}</tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <header class="ai-head">
+    <h2>Raw browser counts</h2>
     <p class="ai-sub">A reader is a browser: there are no accounts. {{ "Your own use is included." if include_owner else "Your own use is left out." }}
       {% if tracked_since %}Visits, searches and questions are counted from {{ tracked_since }}; before that only saves,
       passes and opened papers were recorded.{% else %}Visits, searches and questions are counted from today.{% endif %}</p>

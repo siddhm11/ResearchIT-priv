@@ -717,3 +717,62 @@
     return t;
   };
 })();
+
+/* ── Reading beacon (app/routers/beacon.py) ────────────────────────────────
+   Tells the server a person is reading, so the owner's dashboard counts people
+   rather than browsers. One "view" report once the page has been in view for
+   1.5 s or is touched, from a browser that is not automated
+   (navigator.webdriver); one "leave" report with the seconds it was in view.
+   Sends the page path, the referrer (the server keeps only its group, e.g.
+   search:google) and utm_source. Nothing else, and nothing for a crawler. */
+(function () {
+  'use strict';
+  var sent = false, timer = null, inView = 0;
+  var since = document.visibilityState === 'visible' ? Date.now() : null;
+
+  function post(obj) {
+    var body = JSON.stringify(obj);
+    try {
+      if (navigator.sendBeacon && navigator.sendBeacon('/api/v', new Blob([body], { type: 'application/json' }))) return;
+    } catch (e) { /* fall through */ }
+    try {
+      fetch('/api/v', { method: 'POST', body: body, keepalive: true, credentials: 'same-origin',
+                        headers: { 'Content-Type': 'application/json' } });
+    } catch (e) { /* a lost count never matters to the reader */ }
+  }
+
+  function view() {
+    if (sent) return;
+    sent = true;
+    if (timer) { clearTimeout(timer); timer = null; }
+    var utm = '';
+    try { utm = new URLSearchParams(location.search).get('utm_source') || ''; } catch (e) { /* old browser */ }
+    post({ k: 'view', p: location.pathname, r: document.referrer || '', u: utm,
+           wd: navigator.webdriver === true ? 1 : 0 });
+  }
+
+  function arm() {
+    if (sent || timer || document.visibilityState !== 'visible') return;
+    timer = setTimeout(view, 1500);
+  }
+
+  function leave() {
+    if (since) { inView += Date.now() - since; since = document.visibilityState === 'visible' ? Date.now() : null; }
+    var s = Math.round(inView / 1000);
+    inView = 0;
+    if (sent && s > 0) post({ k: 'leave', s: s });
+  }
+
+  ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(function (type) {
+    window.addEventListener(type, view, { once: true, passive: true });
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') { since = Date.now(); arm(); }
+    else {
+      if (timer && !sent) { clearTimeout(timer); timer = null; }
+      leave();
+    }
+  });
+  window.addEventListener('pagehide', leave);
+  arm();
+})();

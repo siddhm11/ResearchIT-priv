@@ -337,7 +337,9 @@ async def search(
     if q.strip() and repeat_qid is None and page == 1:
         await analytics.log_search(q, query_id, len(papers), search_meta.get("retrieval_mode") or "hybrid",
                                    search_meta.get("rewritten_query"), search_meta.get("total_time_ms") or 0,
-                                   features.has_preview(request),
+                                   # Our own nightly check is logged as the owner's, so
+                                   # it never shows up as people searching.
+                                   features.has_preview(request) or analytics.is_synthetic(request),
                                    # A cached answer carries the stage times of the search it copies.
                                    None if search_meta.get("cached") else search_meta)
 

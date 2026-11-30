@@ -1722,3 +1722,10 @@ produce a headline would break "never claim more than the data shows".
 **Supersedes:** nothing.
 **Rationale:** Retention, not ranking, is the problem (~1 reader a day). Every comparable product people return to sends a scheduled list (Scholar Inbox: the digest was its users' favourite feature). Depth 80 found 1, 0 and 0 papers from the last week for a real three-interest reader; depth 1000 found 11, 12 and 18.
 **Action items:** email needs a domain verified with Resend (hf.space can't be) plus `RESEND_API_KEY`, `DIGEST_FROM`, `DIGEST_CRON_KEY` and a weekly scheduler; until then the link and RSS work alone.
+
+### 2026-11-30 — The dashboard counts people, not browsers
+
+**Decision:** A reader-day counts as a person only when the page's beacon (`POST /api/v`, app/static/app.js) reports in: the page was in view 1.5 s or touched, and `navigator.webdriver` was not true. The beacon adds pages-in-view, seconds in view (capped 30 min a page), and, once a day, the traffic source group (search:google, ai:chatgpt, social:hackernews, direct, other; never the address) and the landing page type to `reader_days` (new replicated columns human, automated, active_s, source, landing). Requests from our own scripts (User-Agent `researchit-…`) are never readers and their searches are logged as the owner's. /admin/readers leads with People, Engaged, Came back, sources, landing pages, the new features, and a reconciliation of everything left out; the raw browser counts stay below.
+**Supersedes:** counting every cookie-holding browser as a reader.
+**Rationale:** On 30 Nov, of 45 "readers" in 30 days, 18 were the owner's automated test browsers and one was the nightly search check (≈500 of 634 searches). `navigator.webdriver` is set by Playwright, Puppeteer and Selenium unless deliberately hidden; a stealth bot can hide it, so it is a floor, not a guarantee.
+**Action items:** none; past days cannot be re-verified and show 0 people before 2026-11-30.
