@@ -668,7 +668,7 @@ async def ai_history(limit: int = 60) -> dict:
 
 ENGAGED_S = 30     # in view this long, or a search, save, question or second page, is an engaged visit
 # A reader-day that is a person: the beacon came, from a browser that never said it was automated.
-_PERSON = "r.human > 0 AND r.automated = 0"
+_PERSON = "COALESCE(r.human, 0) > 0 AND COALESCE(r.automated, 0) = 0"
 # r.human counts the pages that reported in, including a newcomer's first page,
 # which the server-side page count misses (the cookie is only being set then).
 _ENGAGED = (f"(r.active_s >= {ENGAGED_S} OR r.searches > 0 OR r.saves > 0 OR r.asks > 0 "
@@ -692,12 +692,16 @@ async def people_report(days: int = 30, include_owner: bool = False) -> dict:
                                          f"-{back} day"))[0][0]
         totals = (await _all(conn, f"""
             SELECT COUNT(*), SUM(engaged), SUM(d > 1), SUM(s > 0), SUM(o > 0), SUM(sv > 0), SUM(a > 0), SUM(act)
-            FROM (SELECT r.user_id, MAX({_ENGAGED}) engaged, COUNT(*) d, SUM(r.searches) s, SUM(r.opens) o,
+            FROM (SELECT r.user_id, MAX({_ENGAGED}) engaged, SUM(r.searches) s, SUM(r.opens) o,
                          SUM(r.saves) sv, SUM(r.asks) a, SUM(r.active_s) act
-                  FROM reader_days r WHERE {_PERSON} {owner} AND r.day >= date('now', ?) GROUP BY r.user_id)""",
-                                 since))[0]
-        first_person = (f"SELECT user_id, MIN(day) first_day FROM reader_days r WHERE {_PERSON} "
-                        f"GROUP BY user_id")
+                  FROM reader_days r WHERE {_PERSON} {owner} AND r.day >= date('now', ?) GROUP BY r.user_id) p
+            JOIN (SELECT user_id, COUNT(DISTINCT day) d FROM reader_days WHERE day >= date('now', ?)
+                  GROUP BY user_id) v ON v.user_id = p.user_id""",
+                                 since, since))[0]
+        # A browser is new on the first day it was ever seen, verified or not: the
+        # cookie is one browser, so a person who visited before counting began
+        # (2026-11-30) is returning, not new. Crawlers never get a cookie.
+        first_person = "SELECT user_id, MIN(day) first_day FROM reader_days GROUP BY user_id"
         per_day = await _all(conn, f"""
             SELECT r.day, COUNT(*), SUM(f.first_day = r.day), SUM({_ENGAGED}), SUM(r.active_s),
                    SUM(r.searches), SUM(r.opens), SUM(r.saves)
@@ -713,16 +717,19 @@ async def people_report(days: int = 30, include_owner: bool = False) -> dict:
             FROM reader_days r WHERE {_PERSON} {owner} AND r.day >= date('now', ?) GROUP BY 1 ORDER BY 2 DESC""",
                               since)
         # Everything a raw count would have called a reader, and why it isn't one here.
+        # Everything a raw count would have called a reader, and why it isn't one
+        # here: each browser falls in exactly one row, so the rows add up. A person
+        # (as counted above) first, then yours, then a test tool, else unverified.
+        # COALESCE: rows restored from Turso before these columns existed are NULL.
         recon = (await _all(conn, """
-            SELECT COUNT(DISTINCT user_id),
-                   COUNT(DISTINCT CASE WHEN owner = 1 THEN user_id END),
-                   COUNT(DISTINCT CASE WHEN owner = 0 AND automated > 0 THEN user_id END),
-                   COUNT(DISTINCT CASE WHEN owner = 0 AND automated = 0 AND human > 0 THEN user_id END)
-            FROM reader_days WHERE day >= date('now', ?)""", since))[0]
-        unverified = (await _all(conn, """
-            SELECT COUNT(*) FROM (SELECT user_id FROM reader_days WHERE day >= date('now', ?) GROUP BY user_id
-                                  HAVING MAX(owner) = 0 AND MAX(automated) = 0 AND MAX(human) = 0)""",
-                                 since))[0][0]
+            SELECT COUNT(*), SUM(kind = 'owner'), SUM(kind = 'automated'), SUM(kind = 'person'),
+                   SUM(kind = 'unverified')
+            FROM (SELECT CASE
+                    WHEN MAX(owner = 0 AND COALESCE(human, 0) > 0 AND COALESCE(automated, 0) = 0) THEN 'person'
+                    WHEN MAX(owner) = 1 THEN 'owner'
+                    WHEN MAX(COALESCE(automated, 0)) > 0 THEN 'automated'
+                    ELSE 'unverified' END kind
+                  FROM reader_days WHERE day >= date('now', ?) GROUP BY user_id)""", since))[0]
         features = {}
         for key, policy in (("digest", "digest_v1"), ("daily", "daily_page_v1")):
             shown = (await _all(conn, f"""
@@ -768,7 +775,7 @@ async def people_report(days: int = 30, include_owner: bool = False) -> dict:
         "sources": [{"source": s, "people": p, "engaged": e} for s, p, e in sources],
         "landings": [{"page": pg, "people": p} for pg, p in landings],
         "recon": {"browsers": recon[0] or 0, "owner": recon[1] or 0, "automated": recon[2] or 0,
-                  "people": recon[3] or 0, "unverified": unverified or 0,
+                  "people": recon[3] or 0, "unverified": recon[4] or 0,
                   "bot_fetches": bot_fetches, "synthetic": synthetic},
         "features": {**features, "digest_links": sum(subs.values()), "email_active": subs.get("active", 0),
                      "email_pending": subs.get("pending", 0), "rss_fetches": rss,

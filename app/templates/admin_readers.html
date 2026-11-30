@@ -36,7 +36,9 @@
       <div class="ai-kpi"><span class="ai-kpi-label">Came back another day</span><span class="ai-kpi-value">{{ pct(P.totals.came_back, P.totals.people) }}</span></div>
       <div class="ai-kpi"><span class="ai-kpi-label">Minutes on the site each</span><span class="ai-kpi-value">{{ P.totals.minutes_each }}</span></div>
     </div>
-    <p class="ai-note">Engaged: in view {{ P.engaged_s }} s or more, or searched, saved, asked, or opened a second page.</p>
+    <p class="ai-note">Engaged: in view {{ P.engaged_s }} s or more, or searched, saved, asked, or opened a second page.
+      Came back: this browser was here on another day in the 30, even before counting began. Returning (per day):
+      seen on any earlier day.</p>
 
     <div class="ai-model ai-funnel">
       {% for label, n in [("Searched", P.totals.searched), ("Opened a paper", P.totals.opened), ("Saved a paper", P.totals.saved), ("Asked a question", P.totals.asked), ("Came back another day", P.totals.came_back)] %}
