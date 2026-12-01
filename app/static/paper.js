@@ -35,7 +35,24 @@
           throwOnError: false, trust: false, strict: 'ignore', maxExpand: 1000
         });
       } catch (e) { /* leave the raw text */ }
+      untex(el);
     });
+  }
+
+  /* Text-formatting commands outside maths ("\\textit{without having to rely
+     on ...}" in the Ragas abstract) are not KaTeX's job and showed raw. Keep
+     their words, drop the command. Text nodes only, so nothing is parsed as
+     HTML, and rendered maths (.katex) is left alone. */
+  var TEXCMD = /\\(?:textit|emph|textbf|textsc|texttt|textrm|textsf|textnormal|underline)\{([^{}$]*)\}/g;
+  function untex(el) {
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    var node;
+    while ((node = walker.nextNode())) {
+      if (node.parentNode && node.parentNode.closest && node.parentNode.closest('.katex')) continue;
+      if (node.nodeValue.indexOf('\\') === -1) continue;
+      var next = node.nodeValue.replace(TEXCMD, '$1');
+      if (next !== node.nodeValue) node.nodeValue = next;
+    }
   }
 
   renderMath(document);

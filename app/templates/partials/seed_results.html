@@ -18,15 +18,24 @@
           </div>
         </div>
         {% if paper.saved %}<span class="small muted">Saved</span>{% else %}
-        <button type="button" class="btn btn-sm btn-save"
-                hx-post="/api/papers/{{ paper.arxiv_id }}/save"
-                {# Attribute selector, not "#seed-paper-…": the dot in an arXiv
-                   id would be read as a CSS class token. See action_buttons.html. #}
-                hx-target="[id='seed-paper-{{ paper.arxiv_id }}']"
-                hx-swap="outerHTML"
-                hx-vals='{"source": "onboarding", "position": {{ loop.index0 }}}'
-                hx-disabled-elt="this"
-                hx-on::after-request="if (event.detail.successful &amp;&amp; window.bumpSeedCount) window.bumpSeedCount()">Save</button>
+        {# The Save swaps only .seed-act, so the title stays on screen; the
+           <template> is how Remove (app.js, unsaveSeed) puts the Save back.
+           The counter is bumped by onboarding.html, not here: this partial
+           arrives by innerHTML, which never runs its scripts. #}
+        <span class="seed-act">
+          <button type="button" class="btn btn-sm btn-save"
+                  hx-post="/api/papers/{{ paper.arxiv_id }}/save"
+                  hx-target="closest .seed-act"
+                  hx-swap="innerHTML"
+                  hx-vals='{"source": "onboarding", "position": {{ loop.index0 }}}'>Save</button>
+        </span>
+        <template class="seed-save-tpl">
+          <button type="button" class="btn btn-sm btn-save"
+                  hx-post="/api/papers/{{ paper.arxiv_id }}/save"
+                  hx-target="closest .seed-act"
+                  hx-swap="innerHTML"
+                  hx-vals='{"source": "onboarding", "position": {{ loop.index0 }}}'>Save</button>
+        </template>
         {% endif %}
       </div>
     {% endfor %}

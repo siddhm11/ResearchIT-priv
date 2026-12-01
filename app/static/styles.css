@@ -548,7 +548,19 @@ a.card-title:hover { color: var(--accent); }
 .btn-saved {
   background: var(--accent-bg); color: var(--accent); border-color: var(--accent-br);
 }
+/* A disabled button must look it. Without this, Continue in onboarding (no
+   areas picked) and "Discover more" mid-request looked exactly like live
+   buttons and a click did nothing: the "buttons don't work" report. */
+.btn:disabled, .btn[disabled] { opacity: .45; cursor: not-allowed; }
 .btn-saved[disabled] { opacity: 1; cursor: default; }
+/* A request in flight (htmx puts .htmx-request on the button) shows it, and
+   the feed it is about to replace dims, so a 2-3 s refresh reads as working.
+   pointer-events stands in for hx-disabled-elt="this", which htmx 1.9.12
+   cannot pair with the default indicator: both count on one requestCount, so
+   the class was never removed and the feed would have stayed dimmed. */
+.btn.htmx-request { opacity: .6; cursor: progress; pointer-events: none; }
+#rec-section { transition: opacity .15s; }
+body:has([hx-target="#rec-section"].htmx-request) #rec-section { opacity: .45; }
 
 .btn-pass { background: transparent; color: var(--text-3); border-color: transparent; }
 .btn-pass:hover { background: var(--surface-2); color: var(--text-2); }

@@ -106,7 +106,12 @@
         selectedCategories.delete(key);
         el.setAttribute('aria-pressed', 'false');
       } else {
-        if (selectedCategories.size >= 8) return;
+        if (selectedCategories.size >= 8) {
+          /* A ninth pick used to do nothing at all. Say why. */
+          var st = document.getElementById('describe-status');
+          if (st) st.textContent = 'Eight areas is the most. Unpick one to add another.';
+          return;
+        }
         selectedCategories.add(key);
         el.setAttribute('aria-pressed', 'true');
       }
@@ -115,6 +120,30 @@
       if (selectedCategories.size > 0) btn.removeAttribute('disabled');
       else btn.setAttribute('disabled', 'true');
     }
+
+    /* Step 2's "N of 5" counter. It lives here, not in seed_search.html: step 2
+       arrives by innerHTML (submitCategories), and scripts inserted that way
+       never run, so the counter there never moved. Saves and Remove in a seed
+       row both report through this. */
+    window.bumpSeedCount = function (delta) {
+      var c = document.getElementById('seed-counter');
+      if (!c) return;
+      var parts = c.textContent.split(' of ');
+      var target = parseInt(parts[1], 10) || 5;
+      var count = Math.max(0, (parseInt(parts[0], 10) || 0) + (delta || 1));
+      var f = document.getElementById('seed-fill');
+      var h = document.getElementById('seed-hint');
+      c.textContent = count + ' of ' + target;
+      if (f) f.style.width = Math.min((count / target) * 100, 100) + '%';
+      if (h) h.textContent = count >= target
+        ? 'Ready to explore your interests.'
+        : (target - count) + ' more to help distinguish your interests.';
+    };
+    document.body.addEventListener('htmx:afterRequest', function (e) {
+      var d = e.detail || {};
+      var path = (d.pathInfo && d.pathInfo.requestPath) || '';
+      if (d.successful && /^\/api\/papers\/.+\/save$/.test(path)) window.bumpSeedCount(1);
+    });
 
     async function submitCategories() {
       if (!selectedCategories.size) return;

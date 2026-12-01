@@ -67,21 +67,3 @@
     </div>
   </div>
 </div>
-
-<script>
-  (function () {
-    var count = {{ seed_count }};
-    var target = {{ seed_target }};
-    window.bumpSeedCount = function () {
-      count++;
-      var c = document.getElementById('seed-counter');
-      var f = document.getElementById('seed-fill');
-      var h = document.getElementById('seed-hint');
-      if (c) c.textContent = count + ' of ' + target;
-      if (f) f.style.width = Math.min((count / target) * 100, 100) + '%';
-      if (h) h.textContent = count >= target
-        ? 'Ready to explore your interests.'
-        : (target - count) + ' more to help distinguish your interests.';
-    };
-  })();
-</script>

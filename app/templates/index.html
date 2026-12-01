@@ -28,8 +28,7 @@
       <h1 class="rail-title">Your feed</h1>
       <span class="rail-date"><time class="local-date" datetime="{{ issue_iso }}">{{ issue_date }}</time> · No. {{ issue_number }}{% if save_count %} · {{ save_count }} saved{% endif %}</span>
       <button type="button" class="btn btn-quiet btn-sm"
-              hx-get="/api/recommendations" hx-target="#rec-section" hx-swap="innerHTML"
-              hx-disabled-elt="this">Discover more</button>
+              hx-get="/api/recommendations" hx-target="#rec-section" hx-swap="innerHTML">Discover more</button>
     </header>
     <div class="rail-sec">
       <h2>Your interests</h2>
@@ -93,8 +92,7 @@
 
   <div class="discovery-tools" aria-label="Discovery controls">
     <button type="button" class="btn btn-primary btn-sm"
-            hx-get="/api/recommendations" hx-target="#rec-section" hx-swap="innerHTML"
-            hx-disabled-elt="this">Discover more</button>
+            hx-get="/api/recommendations" hx-target="#rec-section" hx-swap="innerHTML">Discover more</button>
     <a href="/interests" class="btn btn-ghost btn-sm">Edit interests</a>
     <a href="/history?view=discovered" class="btn btn-ghost btn-sm">Recent papers</a>
   </div>
