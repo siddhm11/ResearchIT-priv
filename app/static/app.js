@@ -111,6 +111,8 @@
   function dismissPaper(btn) {
     var id = btn.getAttribute('data-paper-id');
     if (!id || pending.has(id)) return;
+    var seed = btn.closest('.seed-row');
+    if (seed) { unsaveSeed(btn, seed, id); return; }
     var card = btn.closest('.card, .shelf-card');
     if (!card) return;
 
@@ -128,12 +130,39 @@
     showUndoToast(id, action);
   }
 
+  /* Remove on an onboarding seed row. The row is a pick list, not a card, so
+     there is nothing to hide: un-save at once (it is an undo, never a dislike,
+     so there is no profile damage to defer) and put the Save button back. */
+  function unsaveSeed(btn, row, id) {
+    var act = row.querySelector('.seed-act');
+    var tpl = row.querySelector('template.seed-save-tpl');
+    btn.disabled = true;
+    fetch(endpointFor(id, 'unsave'), { method: 'POST', body: payloadFor({ source: 'onboarding' }) })
+      .then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        if (act && tpl) {
+          act.innerHTML = tpl.innerHTML;
+          if (window.htmx) window.htmx.process(act);
+        }
+        if (window.bumpSeedCount) window.bumpSeedCount(-1);
+      })
+      .catch(function () {
+        btn.disabled = false;
+        var t = makeToast('Couldn’t remove that just now. Try again.');
+        if (t) setTimeout(function () { closeToast(t); }, 2600);
+      });
+  }
+
   /* Leaving the page with dismissals still pending would silently drop them.
      sendBeacon survives unload, unlike fetch. */
   function flushPending() {
     pending.forEach(function (p, id) {
       clearTimeout(p.timer);
-      if (navigator.sendBeacon) navigator.sendBeacon(endpointFor(id), payloadFor(p.vals));
+      /* p.action, not the default: a pending Remove sent here as
+         /not-interested left the paper saved AND recorded a dislike. */
+      var body = payloadFor(p.vals);
+      body.append('layout', currentLayout());
+      if (navigator.sendBeacon) navigator.sendBeacon(endpointFor(id, p.action), body);
     });
     pending.clear();
   }
@@ -435,11 +464,24 @@
         var t = makeToast('Link copied');
         if (t) setTimeout(function () { closeToast(t); }, 2000);
       };
-      if (navigator.share) {
+      var copyLink = function () {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url).then(copied, function () {
+            var t = makeToast(url);
+            if (t) setTimeout(function () { closeToast(t); }, 6000);
+          });
+        }
+      };
+      /* The share sheet only on touch screens. On a desktop Chrome has
+         navigator.share too, but its sheet opens outside the page and a
+         cancelled or refused one did nothing at all: Share looked broken.
+         Desktop readers get the link copied and told so. */
+      var touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      if (navigator.share && touch) {
         navigator.share({ title: share.getAttribute('data-share-title') || 'ResearchIT', url: url })
-          .catch(function () {});
-      } else if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(url).then(copied, function () {});
+          .catch(function (err) { if (!err || err.name !== 'AbortError') copyLink(); });
+      } else {
+        copyLink();
       }
       return;
     }

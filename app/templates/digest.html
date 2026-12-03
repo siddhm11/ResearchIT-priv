@@ -78,12 +78,12 @@
       <p class="devlink-p">{% if email_on %}Or keep{% else %}Keep{% endif %} this private link: it always shows this week's list, on any device.</p>
       <div class="devlink-box">
         <input type="text" class="devlink-url" id="dg-link" value="{{ link }}" readonly aria-label="Your digest link" onclick="this.select()" />
-        <button type="button" class="btn btn-quiet btn-sm" data-copy="#dg-link">Copy</button>
+        <button type="button" class="btn btn-quiet btn-sm" data-copy-from="#dg-link">Copy</button>
       </div>
       <p class="devlink-p">In a feed reader (Feedly, NetNewsWire, Inoreader):</p>
       <div class="devlink-box">
         <input type="text" class="devlink-url" id="dg-feed" value="{{ feed }}" readonly aria-label="Your digest feed" onclick="this.select()" />
-        <button type="button" class="btn btn-quiet btn-sm" data-copy="#dg-feed">Copy</button>
+        <button type="button" class="btn btn-quiet btn-sm" data-copy-from="#dg-feed">Copy</button>
       </div>
       <p class="devlink-note" id="dg-status" role="status" aria-live="polite">Anyone with these links sees this list, nothing else: not your saves or your library.</p>
     </section>
@@ -94,9 +94,11 @@
 
 {% block scripts %}
 <script>
-  document.querySelectorAll('[data-copy]').forEach(function (btn) {
+  /* data-copy-from, not data-copy: app.js copies a data-copy value as it
+     stands, so the clipboard ended up holding "#dg-link". */
+  document.querySelectorAll('[data-copy-from]').forEach(function (btn) {
     btn.addEventListener('click', function () {
-      var input = document.querySelector(btn.getAttribute('data-copy'));
+      var input = document.querySelector(btn.getAttribute('data-copy-from'));
       function done() { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1600); }
       function fallback() { input.focus(); input.select(); document.getElementById('dg-status').textContent = 'Selected. Press Ctrl+C or ⌘C to copy.'; }
       try { navigator.clipboard.writeText(input.value).then(done, fallback); } catch (e) { fallback(); }
