@@ -29,7 +29,8 @@ from xml.sax.saxutils import escape
 from fastapi import APIRouter, Cookie, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from app import bots, config, db, digest_svc, email_svc
+from app import bots, card_data, config, db, digest_svc, email_svc, errors
+from app.recommend.labels import cluster_tone
 from app.config import COOKIE_MAX_AGE, COOKIE_NAME
 from app.routers.library import _same_site
 from app.templates_env import templates
@@ -62,6 +63,25 @@ async def _record(user_id: str, digest: dict) -> None:
             print(f"[digest] exposure write failed: {type(e).__name__}: {e}")
 
 
+async def _dress(digest: dict | None, request: Request) -> dict | None:
+    """Figures, plain summaries and interest colours for the digest page, from
+    what is already saved locally (card_data: never a model call or an arXiv
+    request). The e-mail and RSS keep the plain digest."""
+    if not digest or not digest.get("sections"):
+        return digest
+    try:
+        papers = [p for s in digest["sections"] for p in s["papers"]]
+        dressed = await card_data.enrich(papers, request)
+        it = iter(dressed)
+        for n, s in enumerate(digest["sections"]):
+            s["papers"] = [next(it) for _ in s["papers"]]
+            s["tone"] = cluster_tone(s["cluster_id"]) if s.get("cluster_id") is not None else -1
+            s["key"] = f"s{n}"
+    except Exception as e:                       # a plain digest beats no digest
+        errors.report("digest", "dressing the digest failed", e)
+    return digest
+
+
 def _context(row: dict | None, digest: dict | None, **extra) -> dict:
     return {"row": row, "digest": digest, "email_on": email_svc.configured(),
             "link": digest_url(row["token"]) if row else None,
@@ -78,6 +98,7 @@ async def my_digest(request: Request, notice: str = "", days: int = 7,
     row = await _row_for(user_id)
     digest = await digest_svc.build(user_id, days=min(max(days, 1), 14))
     await _record(user_id, digest)
+    digest = await _dress(digest, request)
     return _cookie(templates.TemplateResponse(request, "digest.html", _context(
         row, digest, own=True, notice=notice)), user_id)
 
@@ -184,6 +205,7 @@ async def shared_digest(token: str, request: Request):
     digest = await digest_svc.build(row["user_id"])
     if not bots.is_bot(request):
         await _record(row["user_id"], digest)
+    digest = await _dress(digest, request)
     return templates.TemplateResponse(request, "digest.html", _context(row, digest, own=False))
 
 

@@ -137,7 +137,9 @@ def reader(client):
 def test_my_digest_page_lists_papers_with_ranked_links_and_a_private_link(reader, world):
     r = reader.get("/digest", headers=UA)
     assert r.status_code == 200
-    assert "New papers in your interests" in r.text and f"Paper {NOW:%y%m}.a02" in r.text
+    # The page leads with what the week holds (redesign 2026-12-04).
+    assert "new papers in" in r.text and "of your interests" in r.text and f"Paper {NOW:%y%m}.a02" in r.text
+    assert 'class="dg-item dg-item--lead' in r.text                     # each interest's top paper, large
     assert "sf=digest" in r.text and "pol=digest_v1" in r.text
     assert 'name="robots" content="noindex"' in r.text
     row = asyncio.run(world.get_digest_by_user("reader"))

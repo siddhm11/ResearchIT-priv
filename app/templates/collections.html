@@ -40,7 +40,13 @@
 
     <div class="coll-list">
       {% for c in collections %}
-        <article class="coll-card">
+        <article class="coll-card{% if c.covers %} has-covers{% endif %}">
+          {% if c.covers %}
+          {#- A glance at what is inside: figures from the list's first papers. -#}
+          <a class="coll-covers n{{ c.covers | length }}" href="/collections/{{ c.slug }}" tabindex="-1" aria-hidden="true">
+            {% for f in c.covers %}<span class="coll-cover"><img src="{{ f.url }}" alt="" loading="lazy" decoding="async"></span>{% endfor %}
+          </a>
+          {% endif %}
           <div class="coll-card-head">
             <h2 class="coll-title">
               <a href="/collections/{{ c.slug }}">{{ c.title }}</a>
