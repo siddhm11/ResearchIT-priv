@@ -75,9 +75,15 @@ async def collections_index(
     # queues the ones still without a figure, so the strip fills in.
     fig_rows = [{"arxiv_id": a["id"]} for c in cols for a in c["anchors"][:8]]
     await card_data.add_figures(fig_rows, request)
-    figs = {r["arxiv_id"]: r["card_figure"] for r in fig_rows if r.get("card_figure")}
+    from app.routers.figures import is_ready
+    saved_figs = {r["arxiv_id"]: r["card_figure"] for r in fig_rows if r.get("card_figure")}
+    # Only figures that can be served at once: a strip is decoration, and a
+    # thumbnail a deploy wiped would come from arXiv one by one (blank tiles).
+    figs = {aid: f for aid, f in saved_figs.items() if is_ready(f["url"])}
     if not bots.is_bot(request):
-        await figure_prewarm.queue_shown([r["arxiv_id"] for r in fig_rows if r["arxiv_id"] not in figs])
+        await figure_prewarm.queue_shown([r["arxiv_id"] for r in fig_rows if r["arxiv_id"] not in saved_figs])
+        # Read but not made here yet: make them in the background for next time.
+        figure_prewarm.enqueue_ahead([aid for aid in saved_figs if aid not in figs])
 
     view = []
     for c in cols:

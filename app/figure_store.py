@@ -100,6 +100,11 @@ async def restore(arxiv_id: str, name: str, path: Path) -> bool:
     return True
 
 
+def held(arxiv_id: str, name: str) -> bool:
+    """True if the store is known to hold this file (restore() will fetch it)."""
+    return enabled() and _key(arxiv_id, name) in _known
+
+
 def note_made(arxiv_id: str, path: Path) -> None:
     """Queue a thumbnail made here for upload, unless the store has it already."""
     key = _key(arxiv_id, path.name)
