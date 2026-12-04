@@ -442,6 +442,17 @@ def field_name(code: str | None) -> str:
     return _name_for(code) if code else ""
 
 
+def short_date(day: str | None) -> str:
+    """"2026-12-03" -> "Wed 3 Dec"."""
+    from datetime import date
+    try:
+        d = date.fromisoformat(str(day or "")[:10])
+    except ValueError:
+        return str(day or "")
+    return f"{d:%a} {d.day} {d:%b}"
+
+
+templates.env.filters["short_date"] = short_date
 templates.env.filters["plaintex"] = plaintex
 templates.env.filters["field_name"] = field_name
 templates.env.filters["ago"] = ago

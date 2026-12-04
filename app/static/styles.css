@@ -2749,12 +2749,11 @@ a.src:hover { text-decoration: underline; }
 .rail .issue-title { font-size: 1.7rem; line-height: 1.1; }
 .rail .issue-line { flex-wrap: wrap; }
 /* Text that is not cards keeps a readable line length in the wide column. */
-.lib-page .fx-main > :not(.feed):not(.coll-list):not(.dg-sec):not(.lib):not(.lib-tools):not(.lib-chips) { max-width: 46rem; }
+.lib-page .fx-main > :not(.feed):not(.coll-list):not(.dg-sec):not(.lib):not(.lib-tools):not(.lib-chips):not(.dg-hero) { max-width: 46rem; }
 /* Reading lists and the digest's papers use both columns too, in reading
    order left to right. */
 @media (min-width: 1180px) {
   .lib-page .coll-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-  .lib-page .dg-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2rem; align-items: start; }
 }
 /* Trending: the rail lists its pages, then the topic chips (wrapped on wide
    screens, one scrolling row on a phone). */
@@ -2817,9 +2816,11 @@ a.src:hover { text-decoration: underline; }
 .lib-card.card { padding: 0; gap: 0; overflow: hidden; }
 .lib-card:hover { border-color: var(--border-2); box-shadow: var(--shadow-2); }
 .lib-card[hidden] { display: none; }
-.lib-fig { display: flex; align-items: center; justify-content: center; height: 9.5rem; padding: .6rem;
-  background: var(--plate, #ECE7DD); border-bottom: 1px solid var(--border); }
-.lib-fig img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
+.lib-fig { display: flex; align-items: center; justify-content: center; height: 11rem; padding: .45rem;
+  background: var(--plate); border-bottom: 1px solid var(--border); }
+/* Fill the frame: small and tall figures used to sit tiny in the middle of an
+   empty box (2026-12-04). contain keeps the whole figure, never cropped. */
+.lib-fig img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .lib-fig--none { flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: .3rem; padding: .9rem 1rem;
   background:
     radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--tone, var(--text-3)) 26%, transparent), transparent 60%),
@@ -2873,3 +2874,67 @@ a.src:hover { text-decoration: underline; }
 /* Phone: the rail sits above the papers, so keep it to the tabs and interests. */
 @media (max-width: 899px) { .lib-page .lib-export, .lib-page .lib-help { display: none; } }
 @media (prefers-reduced-motion: reduce) { .lib-card { transition: none; } }
+
+/* ── Weekly digest (/digest, doc 06 2026-12-04) ─────────────────────────────
+   One line on what the week holds, a jump to each interest, then per interest
+   its top paper large (figure beside the summary) and the rest as compact
+   cards with a small figure. Reading order stays left to right, top down. */
+.dg-v2 .dg-hero { display: flex; flex-direction: column; gap: .55rem; padding: 1.15rem 1.3rem 1.2rem; border: 1px solid var(--border);
+  border-radius: var(--radius); background:
+    radial-gradient(120% 140% at 100% 0%, var(--accent-bg), transparent 55%), var(--surface); box-shadow: var(--shadow-1); }
+.dg-v2 .dg-kicker { margin: 0; font-family: var(--font-mono); font-size: .68rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.dg-v2 .dg-hero-title { margin: 0; font-family: var(--font-read); font-size: 1.65rem; line-height: 1.15; font-weight: 660; letter-spacing: -.02em; text-wrap: balance; }
+.dg-v2 .dg-jump { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .25rem; }
+.dg-v2 .dg-chip { display: inline-flex; align-items: center; gap: .45rem; min-height: 32px; padding: .25rem .75rem; border: 1px solid var(--border-2);
+  border-radius: 999px; background: var(--surface); color: var(--text-2); font-size: .8rem; font-weight: 560; text-decoration: none; }
+.dg-v2 .dg-chip:hover { border-color: var(--text-3); color: var(--text); }
+.dg-v2 .dg-chip .n { font-family: var(--font-mono); font-size: .7rem; color: var(--text-3); }
+.dg-v2 .dg-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.dg-v2 .dg-sec { gap: .85rem; scroll-margin-top: calc(var(--topbar-h) + 1rem); }
+.dg-v2 .dg-sec-h { display: flex; align-items: baseline; gap: .7rem; padding-bottom: .5rem; border-bottom: 1px solid var(--border); }
+.dg-v2 .dg-sec-h .dg-h { padding: 0; border: 0; display: flex; align-items: center; gap: .55rem; margin: 0; font-family: var(--font-read); font-size: 1.22rem;
+  font-weight: 640; letter-spacing: -.01em; text-transform: none; color: var(--text); }
+.dg-v2 .dg-sec-n { font-family: var(--font-mono); font-size: .72rem; color: var(--text-3); }
+.dg-v2 .dg-list { display: grid; grid-template-columns: 1fr; gap: .8rem; }
+@media (min-width: 900px) { .dg-v2 .dg-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dg-v2 .dg-item { position: relative; display: flex; gap: .9rem; align-items: flex-start; padding: .85rem 1rem; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-1); min-width: 0; }
+.dg-v2 .dg-item:hover { border-color: var(--border-2); box-shadow: var(--shadow-2); }
+.dg-v2 .dg-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .3rem; }
+.dg-v2 .dg-title { font-family: var(--font-read); font-size: 1rem; line-height: 1.3; font-weight: 640; color: var(--text); text-decoration: none;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.dg-v2 .dg-title::after { content: ""; position: absolute; inset: 0; }          /* the whole card opens the paper */
+.dg-v2 .dg-title:hover { color: var(--accent); }
+.dg-v2 .dg-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .35rem; font-size: .74rem; color: var(--text-3); }
+.dg-v2 .dg-meta .cat { font-size: .64rem; }
+.dg-v2 .dg-line { margin: 0; font-family: var(--font-read); font-size: .86rem; line-height: 1.45; color: var(--text-2);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dg-v2 .dg-fig { position: relative; z-index: 1; order: 2; flex: none; width: 6.5rem; height: 4.6rem; display: flex; align-items: center; justify-content: center;
+  padding: .2rem; background: var(--plate); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.dg-v2 .dg-fig img { width: 100%; height: 100%; object-fit: contain; display: block; }
+/* The interest's top paper: across both columns, figure beside the summary. */
+.dg-v2 .dg-item--lead { grid-column: 1 / -1; padding: 0; overflow: hidden; gap: 0; }
+.dg-v2 .dg-item--lead .dg-body { padding: 1.05rem 1.2rem 1.15rem; gap: .45rem; }
+.dg-v2 .dg-item--lead .dg-title { font-size: 1.32rem; line-height: 1.22; letter-spacing: -.015em; }
+.dg-v2 .dg-item--lead .dg-line { font-size: .95rem; line-height: 1.55; -webkit-line-clamp: 4; }
+.dg-v2 .dg-item--lead .dg-fig { order: 0; width: 42%; height: 15rem; align-self: stretch; border: 0; border-right: 1px solid var(--border);
+  border-radius: 0; padding: .6rem; }
+.dg-v2 .dg-item--lead { border-top: 3px solid var(--tone, var(--accent)); }
+@media (max-width: 640px) {
+  .dg-v2 .dg-item--lead { flex-direction: column; }
+  .dg-v2 .dg-item--lead .dg-fig { width: 100%; min-height: 0; height: 11rem; border-right: 0; border-bottom: 1px solid var(--border); }
+  .dg-v2 .dg-fig { width: 5rem; height: 3.8rem; }
+  .dg-v2 .dg-hero-title { font-size: 1.35rem; }
+}
+/* "Get it every week": one panel, not three loose rows. */
+.dg-v2 .dg-get { padding: 1.15rem 1.3rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-1); }
+
+/* Reading lists: a strip of figures from each list's first papers. */
+.coll-card.has-covers { padding-top: 0; overflow: hidden; }
+.coll-covers { display: grid; gap: 1px; margin: 0 -1.15rem .85rem; height: 7.5rem; background: var(--border); border-bottom: 1px solid var(--border); }
+.coll-covers.n1 { grid-template-columns: 1fr; }
+.coll-covers.n2 { grid-template-columns: 1fr 1fr; }
+.coll-covers.n3 { grid-template-columns: 1.4fr 1fr 1fr; }
+.coll-cover { display: flex; align-items: center; justify-content: center; padding: .4rem; background: var(--plate); min-width: 0; }
+.coll-cover img { width: 100%; height: 100%; object-fit: contain; display: block; }

@@ -24,7 +24,7 @@ import uuid
 from fastapi import APIRouter, Cookie, Request
 from fastapi.responses import HTMLResponse
 
-from app import arxiv_svc, bots, collections_svc, config, db, turso_svc, user_state as us
+from app import arxiv_svc, bots, card_data, collections_svc, config, db, figure_prewarm, turso_svc, user_state as us
 from app.routers import share
 from app.config import COOKIE_NAME, COOKIE_MAX_AGE
 from app.templates_env import templates
@@ -70,6 +70,15 @@ async def collections_index(
     preview_ids = [a["id"] for c in cols for a in c["anchors"][:3]]
     meta = await turso_svc.fetch_metadata_batch(preview_ids) if preview_ids else {}
 
+    # A strip of up to three figures per list, from figures already saved
+    # (local reads). Lists are ~90 papers in all: a person opening this page
+    # queues the ones still without a figure, so the strip fills in.
+    fig_rows = [{"arxiv_id": a["id"]} for c in cols for a in c["anchors"][:8]]
+    await card_data.add_figures(fig_rows, request)
+    figs = {r["arxiv_id"]: r["card_figure"] for r in fig_rows if r.get("card_figure")}
+    if not bots.is_bot(request):
+        await figure_prewarm.queue_shown([r["arxiv_id"] for r in fig_rows if r["arxiv_id"] not in figs])
+
     view = []
     for c in cols:
         previews = [
@@ -79,6 +88,7 @@ async def collections_index(
         view.append({
             **c,
             "previews": [p for p in previews if p],
+            "covers": [figs[a["id"]] for a in c["anchors"][:8] if a["id"] in figs][:3],
             "following": c["slug"] in followed,
         })
 
@@ -141,6 +151,11 @@ async def collection_detail(
             anchors.append({**m, "note": a["note"], "ordinal": i + 1})
 
     extended = [meta[a] for a in extended_ids if a in meta]
+    # Each paper's saved figure and plain summary (local reads only).
+    anchors = await card_data.enrich(anchors, request)
+    extended = await card_data.enrich(extended, request)
+    if not bot:
+        await figure_prewarm.queue_shown([p["arxiv_id"] for p in anchors + extended if not p.get("card_figure")])
     followed = set() if bot else await db.get_followed_slugs(user_id)
 
     resp = templates.TemplateResponse(

@@ -10,19 +10,37 @@
 {% block title %}Your weekly digest — ResearchIT{% endblock %}
 
 {% block content %}
-<div class="wrap wrap--wide fx lib-page" data-card-grid>
+<div class="wrap wrap--wide fx lib-page" data-grid2>
   <aside class="rail" aria-label="Library">
   <header class="issue">
-    <div class="issue-kicker">Weekly digest</div>
-    <h1 class="issue-title">New papers in your interests</h1>
-    {% if digest %}
-    <div class="issue-line"><span>First published in the last {{ digest.days }} days</span>
-      <span class="sep">·</span><span>{{ digest.count }} paper{{ "s" if digest.count != 1 }}</span></div>
-    {% endif %}
+    <div class="issue-kicker">{{ "Your library" if own else "Weekly digest" }}</div>
+    <h1 class="issue-title">{{ "Library" if own else "New papers" }}</h1>
+    <div class="issue-line"><span>Weekly digest</span></div>
   </header>
   {% if own %}{% set library_tab = "digest" %}{% include "partials/library_tabs.html" %}{% endif %}
+  {% if own and digest %}
+  <div class="rail-sec lib-export">
+    <h2>Get it every week</h2>
+    <a class="rail-link" href="#dg-get-h">By private link, RSS{% if email_on %} or email{% endif %}</a>
+  </div>
+  {% endif %}
   </aside>
-  <section class="fx-main stack stack-4 digest-page">
+  <section class="fx-main stack stack-4 digest-page dg-v2">
+  {% if digest %}
+  {#- What the week holds, in one line, then a jump to each interest. -#}
+  <header class="dg-hero">
+    <p class="dg-kicker">Your week · {{ digest.since | short_date }} to today</p>
+    <h2 class="dg-hero-title">
+      {%- if digest.count == 0 %}Nothing new in your interests yet
+      {%- elif digest.kind == "interests" %}{{ digest.count }} new paper{{ "s" if digest.count != 1 }} in {{ digest.sections | length }} of your interests
+      {%- else %}{{ digest.count }} papers worth a look this week{% endif %}</h2>
+    {% if digest.sections | length > 1 %}
+    <nav class="dg-jump" aria-label="Interests in this digest">
+      {% for s in digest.sections %}<a class="dg-chip{% if s.tone is defined and s.tone >= 0 %} tone-{{ s.tone }}{% endif %}" href="#dg-{{ s.key or loop.index }}"><span class="lib-dot" aria-hidden="true"></span>{{ s.label }}<span class="n">{{ s.papers | length }}</span></a>{% endfor %}
+    </nav>
+    {% endif %}
+  </header>
+  {% endif %}
 
   {% if notice %}
   <p class="dg-notice" role="status">
@@ -45,18 +63,31 @@
     {% endif %}
 
     {% if digest.count == 0 %}
-      <p class="dg-lead">Nothing new in your interests in the last {{ digest.days }} days. The next list is built from whatever appears.</p>
+      <p class="dg-lead">Nothing first appeared in your interests in the last {{ digest.days }} days. The next list is built from whatever does.</p>
     {% endif %}
 
     {% for s in digest.sections %}
-    <section class="dg-sec">
-      <h2 class="dg-h">{{ s.label }}</h2>
+    <section class="dg-sec{% if s.tone is defined and s.tone >= 0 %} tone-{{ s.tone }}{% endif %}" id="dg-{{ s.key or loop.index }}" aria-labelledby="dg-h-{{ loop.index }}">
+      <header class="dg-sec-h">
+        <h2 class="dg-h" id="dg-h-{{ loop.index }}"><span class="lib-dot" aria-hidden="true"></span>{{ s.label }}</h2>
+        <span class="dg-sec-n">{{ s.papers | length }} new</span>
+      </header>
       <ol class="dg-list">
         {% for p in s.papers %}
-        <li class="dg-item">
-          <a class="dg-title tex" href="/p/{{ p.arxiv_id }}?qid={{ digest.query_id }}&amp;pos={{ p.position }}&amp;sf=digest&amp;src={{ s.source }}&amp;prop=1.0&amp;pol=digest_v1">{{ p.title }}</a>
-          <div class="dg-meta">{% if p.authors %}{{ p.authors }}{% endif %}{% if p.published %}<span class="sep">·</span>{{ p.published }}{% endif %}{% if p.category %}<span class="sep">·</span>{{ p.category }}{% endif %}</div>
-          {% if p.line %}<p class="dg-line">{{ p.line }}</p>{% endif %}
+        {%- set href = "/p/" ~ p.arxiv_id ~ "?qid=" ~ digest.query_id ~ "&pos=" ~ p.position ~ "&sf=digest&src=" ~ s.source ~ "&prop=1.0&pol=digest_v1" -%}
+        {%- set f = p.card_figure -%}
+        {%- set text = p.card_plain or (p.line | plaintex) -%}
+        <li class="dg-item{% if loop.first %} dg-item--lead{% endif %}{% if f %} has-fig{% endif %}">
+          {% if f %}
+          <a class="dg-fig" href="{{ href }}#sec-fig" tabindex="-1" aria-hidden="true">
+            <img src="{{ f.url }}" alt="" loading="{{ 'eager' if loop.first and loop.index0 == 0 else 'lazy' }}" decoding="async"
+                 {% if f.w and f.h %}width="{{ f.w }}" height="{{ f.h }}"{% endif %}></a>
+          {% endif %}
+          <div class="dg-body">
+            <a class="dg-title" href="{{ href }}">{{ p.title | plaintex }}</a>
+            <div class="dg-meta">{% if p.authors %}<span>{{ p.authors }}</span>{% endif %}{% if p.published %}<span class="sep">·</span><span>{{ p.published | short_date }}</span>{% endif %}{% if p.category %}<span class="sep">·</span><span class="cat {{ p.category | cat_class }}">{{ p.category }}</span>{% endif %}</div>
+            {% if text %}<p class="dg-line">{{ text }}</p>{% endif %}
+          </div>
         </li>
         {% endfor %}
       </ol>
