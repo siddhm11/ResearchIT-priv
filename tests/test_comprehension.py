@@ -102,7 +102,7 @@ def test_cache_key_changes_when_the_abstract_is_backfilled():
 
 def test_cache_key_changes_with_prompt_version(monkeypatch):
     before = groq_svc.explain_cache_key("x", "abstract")
-    monkeypatch.setattr(groq_svc, "_EXPLAIN_PROMPT_VERSION", "v2")
+    monkeypatch.setattr(groq_svc, "_EXPLAIN_PROMPT_VERSION", "v3")
     assert groq_svc.explain_cache_key("x", "abstract") != before
 
 
