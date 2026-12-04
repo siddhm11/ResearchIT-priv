@@ -14,7 +14,9 @@
 #}
 {% block title %}{{ t.name }}: {{ label }} in Hugging Face Daily Papers — ResearchIT{% endblock %}
 {% block content %}
-<div class="wrap wrap--feed trending-page topic-page">
+<div class="wrap wrap--wide fx trend-frame">
+  <aside class="rail" aria-label="Trending">{% set current = "week" %}{% include "partials/trending_rail.html" %}</aside>
+  <section class="fx-main trending-page topic-page">
   <header class="issue">
     <a href="/trending" class="back-link">← Trending</a>
     <div class="issue-kicker">Topic on Hugging Face Daily Papers</div>
@@ -100,5 +102,6 @@
     grouped by meaning. "Rising" and "cooling" mean the topic's share of the lists moved more than the same
     papers with their weeks shuffled 2,000 times; "steady" means it didn't.
   </p>
+  </section>
 </div>
 {% endblock %}

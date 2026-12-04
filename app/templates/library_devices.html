@@ -9,13 +9,16 @@
 {% block title %}Other devices — ResearchIT{% endblock %}
 
 {% block content %}
-<div class="wrap wrap--feed">
+<div class="wrap wrap--wide fx lib-page" data-card-grid>
+  <aside class="rail" aria-label="Library">
   <header class="issue">
     <div class="issue-kicker">Your library</div>
     <h1 class="issue-title">Library</h1>
     <div class="issue-line"><span>Use it on your phone, laptop or another browser</span></div>
   </header>
   {% include "partials/library_tabs.html" %}
+  </aside>
+  <section class="fx-main stack stack-4">
 
   <section class="devlink" aria-labelledby="devlink-h">
     <h2 id="devlink-h" class="devlink-h">Your library link</h2>
@@ -53,6 +56,7 @@
       <li>If that browser has saved papers of its own, ResearchIT asks first, then adds them to this library.</li>
       <li>From then on both browsers show the same library and the same feed.</li>
     </ol>
+  </section>
   </section>
 </div>
 {% endblock %}

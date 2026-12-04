@@ -17,8 +17,8 @@
 #}
 
 {% block content %}
-<div class="wrap wrap--feed">
-
+<div class="wrap wrap--wide fx lib-page coll-page" data-grid2>
+  <aside class="rail" aria-label="Reading list">
   <div class="coll-hero">
     <a href="/collections" class="back-link">← {% if feature_visible("TRENDING_PAGE", request) %}Library · {% endif %}Reading lists</a>
     <h1 class="sec-title">{{ collection.title }}</h1>
@@ -28,6 +28,8 @@
       {% include "partials/follow_button.html" %}
     </div>
   </div>
+  </aside>
+  <section class="fx-main stack stack-4">
 
   {% if anchors %}
     <div class="sec-head sec-head--sub">
@@ -70,6 +72,6 @@
       {% endfor %}
     </div>
   {% endif %}
-
+  </section>
 </div>
 {% endblock %}

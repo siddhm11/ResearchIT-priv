@@ -648,8 +648,13 @@
   var WIDE = window.matchMedia ? window.matchMedia('(min-width: 1180px)') : { matches: false };
   var ROW_PX = 4, GAP_PX = 16;
 
+  /* [data-card-grid]: Search and Library use the feed's frame and two
+     columns too (doc 06, 2026-12-04); only the feed has the interest rail. */
+  /* [data-grid2]: two columns laid out by CSS alone (a reading list's
+     numbered rows); counted as grid2 for the interactions log, never packed. */
+  var GRID_SEL = '[data-wide-feed], [data-card-grid], [data-grid2]';
   function gridOn() {
-    return !!document.querySelector('[data-wide-feed]') && WIDE.matches;
+    return !!document.querySelector(GRID_SEL) && WIDE.matches;
   }
 
   /* Which layout an interaction happened in, for the interactions log: a grid
@@ -667,12 +672,12 @@
   }
 
   function layoutFeed() {
-    var feed = document.querySelector('[data-wide-feed] .feed');
-    if (!feed) return;
-    Array.prototype.forEach.call(feed.children, function (el) {
-      if (!el.classList.contains('card') && !el.classList.contains('shelf')) return;
-      if (spanObserver && !el.hasAttribute('data-span')) { el.setAttribute('data-span', '1'); spanObserver.observe(el); }
-      setSpan(el);
+    document.querySelectorAll('[data-wide-feed] .feed, [data-card-grid] .fx-main .feed').forEach(function (feed) {
+      Array.prototype.forEach.call(feed.children, function (el) {
+        if (!el.classList.contains('card') && !el.classList.contains('shelf')) return;
+        if (spanObserver && !el.hasAttribute('data-span')) { el.setAttribute('data-span', '1'); spanObserver.observe(el); }
+        setSpan(el);
+      });
     });
   }
 
@@ -783,6 +788,7 @@
   });
 
   function refreshWideFeed() {
+    if (document.querySelector('[data-card-grid]')) layoutFeed();
     if (!document.querySelector('[data-wide-feed]')) return;
     railCounts();
     applyFilter();

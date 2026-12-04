@@ -1729,3 +1729,10 @@ produce a headline would break "never claim more than the data shows".
 **Supersedes:** counting every cookie-holding browser as a reader.
 **Rationale:** On 30 Nov, of 45 "readers" in 30 days, 18 were the owner's automated test browsers and one was the nightly search check (≈500 of 634 searches). `navigator.webdriver` is set by Playwright, Puppeteer and Selenium unless deliberately hidden; a stealth bot can hide it, so it is a floor, not a guarantee.
 **Action items:** none; past days cannot be re-verified and show 0 people before 2026-11-30.
+
+### 2026-12-04 — One page frame: the feed's rail + cards on Search and Library, rail + one column on Trending
+
+**Decision:** Every page uses the wide frame (`--wide`, 84rem): the top bar and footer always, so the logo and links never move between pages. Feed, Search and Library (Saved, Reading lists, Recent, Weekly digest, Other devices) use the feed's `.fx` grid: a rail with that page's controls (interests; Sort/Published/Area; the library tabs) and two columns of cards packed by app.js (`[data-card-grid]`, same row-span packing and `grid-auto-flow: row` as the wide feed, so no card sits above one served before it; interactions log `layout=grid2`). Search's menus live in the rail and each search answer replaces them out of band (`#search-rail`). Trending pages (This week, Lasting, topics, days, reports) get a rail of Trending pages and topic chips beside one wide column. Text and form pages keep a readable measure inside the same frame, aligned to the same left edge.
+**Supersedes:** per-page widths (feed 84rem, trending 68rem, search/library 46rem, top bar 64rem except on the feed).
+**Rationale:** The owner found the jump between pages "kind of unusable": Search and Library were half the feed's width and the top bar changed size. Mockups of three options were compared (artifact KURpb5rev8sFjyNXRwtqWJ); the owner chose the feed layout for Feed, Search and Library and wide-one-column for Trending.
+**Action items:** none beyond the templates; the §3.1 served-order rule now covers the Search and Library grids too.

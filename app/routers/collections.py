@@ -106,9 +106,14 @@ async def collection_detail(
     user_id = user_id or str(uuid.uuid4())
     col = collections_svc.get(slug)
     if col is None:
+        # The page says "everything available is listed below", so list it
+        # (titles and blurbs only: no metadata fetch for a wrong address).
+        followed = set() if bot else await db.get_followed_slugs(user_id)
+        listed = [{**c, "previews": [], "following": c["slug"] in followed}
+                  for c in collections_svc.load_all()]
         resp = templates.TemplateResponse(
             request, "collections.html",
-            {"collections": [], "not_found": slug}, status_code=404,
+            {"collections": listed, "not_found": slug}, status_code=404,
         )
         if not bot:
             resp.set_cookie(COOKIE_NAME, user_id, max_age=COOKIE_MAX_AGE, httponly=True)

@@ -415,14 +415,16 @@ async def test_trending_shows_hn_lately_only_with_its_switch(world, monkeypatch)
         off = (await c.get("/trending")).text
         monkeypatch.setenv("HN_FRESH", "on")
         on = (await c.get("/trending")).text
-    assert "On Hacker News lately" not in off and "trend-views" not in off
+    lasting_link = 'href="/trending/lasting" class="trend-nav-a"'
+    assert "On Hacker News lately" not in off and lasting_link not in off
     assert "On Hacker News lately" in on
     assert on.index("A fresh paper people discuss") < on.index("A fresh paper someone posted")
     assert "<b>2 people</b> in the last 30 days" in on and "pol=hn_fresh_page_v1" in on
     monkeypatch.setenv("HN_LASTING", "on")
     async with client() as c:
         both = (await c.get("/trending")).text
-    assert 'class="trend-views"' in both and 'aria-current="page">This week' in both
+    # The rail lists Lasting once its switch is on (partials/trending_rail.html).
+    assert lasting_link in both and 'aria-current="page">This week' in both
 
 
 def test_a_list_shows_the_year_a_paper_first_appeared():

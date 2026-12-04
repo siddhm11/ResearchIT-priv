@@ -5,7 +5,9 @@
 #}
 {% block title %}Hugging Face Daily Papers, {{ label }} — ResearchIT{% endblock %}
 {% block content %}
-<div class="wrap wrap--feed digest-page day-page">
+<div class="wrap wrap--wide fx trend-frame">
+  <aside class="rail" aria-label="Trending">{% set current = "day" %}{% include "partials/trending_rail.html" %}</aside>
+  <section class="fx-main digest-page day-page">
   <header class="issue">
     <div class="issue-kicker">Hugging Face Daily Papers</div>
     <h1 class="issue-title">{{ label }}</h1>
@@ -33,5 +35,6 @@
     {% if older %}<a class="btn btn-ghost btn-sm" href="/day/{{ older }}" rel="prev">← {{ older }}</a>{% else %}<span></span>{% endif %}
     {% if newer %}<a class="btn btn-ghost btn-sm" href="/day/{{ newer }}" rel="next">{{ newer }} →</a>{% endif %}
   </nav>
+  </section>
 </div>
 {% endblock %}

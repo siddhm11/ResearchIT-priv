@@ -237,14 +237,17 @@ def test_the_query_shows_in_the_box_and_the_tab_only(client, monkeypatch):
     page = client.get(f"/search?q={q}").text
     frag = client.get(f"/search?q={q}", headers={"HX-Request": "true"}).text
 
-    assert '<h1 class="issue-title">Find papers</h1>' in page
+    assert '<h1 class="rail-title">Find papers</h1>' in page
     assert f"<title>{shown} — Search — ResearchIT</title>" in page
     assert f'id="search-q" value="{shown}"' in page
     assert page.split("<body", 1)[1].count(shown) == 1                  # the box
     assert "1 result</span>" in page
 
     assert f"<title>{shown} — Search — ResearchIT</title>" in frag
-    assert frag.count(shown) == 1 and "<h1" not in frag and "hx-swap-oob" not in frag
+    assert frag.count(shown) == 1 and "<h1" not in frag
+    # The one thing an answer updates outside the list is the rail's menus
+    # (they count this search's results), and they never repeat the query.
+    assert frag.count("hx-swap-oob") == 1 and 'id="search-rail"' in frag
 
 
 def test_no_results_does_not_repeat_the_query(client, monkeypatch):
