@@ -98,6 +98,8 @@
                               recoverable, an error dialog here is not worth it */ });
     if (p.card && p.card.parentNode) p.card.remove();
     topUpFeed();
+    /* Pages that count their cards (the Library) recount when one goes. */
+    document.dispatchEvent(new CustomEvent('researchit:removed', { detail: { id: id } }));
   }
 
   function undoDismiss(id) {
@@ -875,3 +877,141 @@
   window.addEventListener('pagehide', leave);
   arm();
 })();
+
+/* ── Library (/saved, doc 06 2026-12-04) ─────────────────────────────────
+   Search, sort, quick filters, interest filter and Cards/List, all in the
+   page over each card's data-* (partials/lib_card.html); nothing is fetched.
+   Counts follow removals, and the empty state shows when the last one goes. */
+(function () {
+  var root = document.querySelector('[data-library]');
+  if (!root) return;
+  var VIEW_KEY = 'researchit.libraryView';
+  var state = { q: '', group: '', filter: '', sort: 'saved' };
+  var lib = root.querySelector('[data-lib-root]');
+  var WEEK = 7 * 864e5;
+
+  function all() { return Array.prototype.slice.call(root.querySelectorAll('.lib-card')); }
+  function ts(s) { var t = Date.parse(String(s || '').replace(' ', 'T').slice(0, 19) + 'Z'); return isNaN(t) ? 0 : t; }
+  function pub(c) { var t = Date.parse(c.getAttribute('data-pub') || ''); return isNaN(t) ? 0 : t; }
+  function on(c, k) { return c.getAttribute('data-' + k) === '1'; }
+
+  function matches(c) {
+    if (state.group && c.getAttribute('data-group') !== state.group) return false;
+    if (state.filter === 'unopened' && on(c, 'opened')) return false;
+    if (state.filter === 'asked' && !on(c, 'asked')) return false;
+    if (state.filter === 'fig' && !on(c, 'fig')) return false;
+    if (state.filter === 'week' && ts(c.getAttribute('data-saved')) < Date.now() - WEEK) return false;
+    if (state.q) {
+      var text = c.getAttribute('data-text') || '';
+      var words = state.q.split(/\s+/);
+      for (var i = 0; i < words.length; i++) if (words[i] && text.indexOf(words[i]) < 0) return false;
+    }
+    return true;
+  }
+
+  function cmp(a, b) {
+    var pa = +a.getAttribute('data-pos'), pb = +b.getAttribute('data-pos');
+    if (state.sort === 'saved-old') return pb - pa;
+    if (state.sort === 'pub') return (pub(b) - pub(a)) || (pa - pb);
+    if (state.sort === 'unopened') return (on(a, 'opened') - on(b, 'opened')) || (pa - pb);
+    return pa - pb;                                  /* newest saved: served order */
+  }
+
+  function apply() {
+    var shown = 0, total = 0;
+    root.querySelectorAll('[data-lib-sec]').forEach(function (sec) {
+      var grid = sec.querySelector('.lib-grid');
+      var cards = Array.prototype.slice.call(grid.querySelectorAll('.lib-card'));
+      cards.sort(cmp).forEach(function (c) { grid.appendChild(c); });
+      var n = 0;
+      cards.forEach(function (c) {
+        var show = matches(c);
+        c.hidden = !show;
+        if (show) n += 1;
+      });
+      total += cards.length;
+      sec.hidden = n === 0;
+      var secn = sec.querySelector('[data-lib-secn]');
+      if (secn) secn.textContent = n === cards.length ? n + ' saved' : n + ' of ' + cards.length;
+      shown += n;
+    });
+    var filtered = state.q || state.group || state.filter;
+    var status = root.querySelector('[data-lib-status]');
+    if (status) {
+      status.hidden = !filtered || !total;
+      status.textContent = filtered ? 'Showing ' + shown + ' of ' + total + ' saved paper' + (total === 1 ? '' : 's') + '.' : '';
+    }
+    var none = root.querySelector('[data-lib-none]');
+    if (none) none.hidden = !(total && !shown);
+  }
+
+  function recount() {
+    var cards = all(), total = cards.length, by = {};
+    cards.forEach(function (c) { var g = c.getAttribute('data-group'); by[g] = (by[g] || 0) + 1; });
+    root.querySelectorAll('[data-lib-count]').forEach(function (el) { el.textContent = total; });
+    root.querySelectorAll('[data-lib-plural]').forEach(function (el) { el.textContent = total === 1 ? '' : 's'; });
+    root.querySelectorAll('[data-lib-n]').forEach(function (el) {
+      var k = el.getAttribute('data-lib-n');
+      el.textContent = k ? (by[k] || 0) : total;
+      var btn = el.closest('[data-lib-group]');
+      if (btn && k) btn.hidden = !by[k];
+    });
+    var unopened = cards.filter(function (c) { return !on(c, 'opened'); }).length;
+    var chip = root.querySelector('[data-lib-filter="unopened"] .n');
+    if (chip) chip.textContent = unopened;
+    if (!total) {
+      root.querySelectorAll('.lib-tools, .lib-chips, [data-lib-status], [data-lib-none], [data-lib-root]')
+        .forEach(function (el) { el.hidden = true; });
+      var empty = root.querySelector('[data-lib-empty]');
+      if (empty) empty.hidden = false;
+      return;
+    }
+    if (state.group && !by[state.group]) setGroup('');
+    apply();
+  }
+
+  function press(sel, attr, val) {
+    root.querySelectorAll(sel).forEach(function (b) {
+      b.setAttribute('aria-pressed', String((b.getAttribute(attr) || '') === val));
+    });
+  }
+  function setGroup(g) { state.group = g; press('[data-lib-group]', 'data-lib-group', g); }
+  function setFilter(f) { state.filter = f; press('[data-lib-filter]', 'data-lib-filter', f); }
+  function setView(v) {
+    if (lib) lib.classList.toggle('lib--list', v === 'list');
+    press('[data-lib-view]', 'data-lib-view', v);
+    try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* private mode: the choice lasts this visit */ }
+  }
+
+  root.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('[data-lib-group], [data-lib-filter], [data-lib-view], [data-lib-reset]');
+    if (!t) return;
+    if (t.hasAttribute('data-lib-group')) setGroup(t.getAttribute('data-lib-group'));
+    else if (t.hasAttribute('data-lib-filter')) setFilter(t.getAttribute('data-lib-filter'));
+    else if (t.hasAttribute('data-lib-view')) { setView(t.getAttribute('data-lib-view')); return; }
+    else {
+      var q = root.querySelector('[data-lib-q]');
+      if (q) q.value = '';
+      state.q = ''; setGroup(''); setFilter('');
+    }
+    apply();
+  });
+  var q = root.querySelector('[data-lib-q]'), timer = 0;
+  if (q) {
+    q.addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () { state.q = q.value.trim().toLowerCase(); apply(); }, 80);
+    });
+    q.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && q.value) { q.value = ''; state.q = ''; apply(); }
+    });
+  }
+  var sort = root.querySelector('[data-lib-sort]');
+  if (sort) sort.addEventListener('change', function () { state.sort = sort.value; apply(); });
+  document.addEventListener('researchit:removed', recount);
+
+  var saved = 'cards';
+  try { saved = localStorage.getItem(VIEW_KEY) || 'cards'; } catch (e) { /* storage blocked */ }
+  setView(saved === 'list' ? 'list' : 'cards');
+})();
+

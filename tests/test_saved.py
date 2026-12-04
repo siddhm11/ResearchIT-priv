@@ -104,7 +104,8 @@ def test_saved_page_shows_correct_count(client, monkeypatch):
     # saved". Asserting the markup rather than a loose "2" keeps this honest --
     # the old string stopped existing in 99c77d4 and nothing caught it, and the
     # pill this replaced went the same way when the page gained a masthead.
-    assert "<b>2</b> papers saved" in resp.text
+    # The count updates in place after a removal (data-lib-count, app.js).
+    assert '<b data-lib-count>2</b> paper<span data-lib-plural>s</span> saved' in resp.text
 
 
 # ── Remove from saved ─────────────────────────────────────────────────────────

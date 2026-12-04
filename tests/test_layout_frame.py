@@ -29,7 +29,8 @@ def test_search_and_library_use_the_feed_frame():
     for page in ("search.html", "saved.html", "history.html", "collections.html",
                  "digest.html", "library_devices.html"):
         html = _tpl(page)
-        assert "wrap wrap--wide fx" in html and "data-card-grid" in html, page
+        # saved.html lays its cards out in CSS (data-grid2), the rest are packed.
+        assert "wrap wrap--wide fx" in html and ("data-card-grid" in html or "data-grid2" in html), page
         assert '<aside class="rail"' in html and 'class="fx-main' in html, page
     assert "[data-card-grid]" in open("app/static/app.js").read()
 

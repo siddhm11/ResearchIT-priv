@@ -3,29 +3,49 @@
 {% block title %}Library — ResearchIT{% endblock %}
 
 {#
-  Both "Coming Soon" blocks are gone — Collections and Weekly Digest. They
-  occupied the most valuable space on the page to advertise things that do not
-  exist. The empty state now says what saving actually does instead.
+  The Library (doc 06, 2026-12-04). Saved papers grouped by the reader's
+  interests, the groups the feed already found, so nobody has to make folders
+  (most people never do). Each paper shows its figure, its plain-language
+  summary, when it was saved and whether it was opened. Search, sort, quick
+  filters and a Cards/List switch run in the page (app.js, "Library"), over
+  data-* on each card; nothing is fetched again. Export gives BibTeX.
 #}
 
 {% block content %}
-<div class="wrap wrap--wide fx lib-page" data-card-grid>
+<div class="wrap wrap--wide fx lib-page" data-grid2 data-library>
   <aside class="rail" aria-label="Library">
+    <header class="issue">
+      <div class="issue-kicker">Your library</div>
+      <h1 class="issue-title">Library</h1>
+      <div class="issue-line">
+        <span><b data-lib-count>{{ count }}</b> paper<span data-lib-plural>{{ "s" if count != 1 }}</span> saved</span>
+      </div>
+    </header>
+    {% set library_tab = "saved" %}{% include "partials/library_tabs.html" %}
 
-  <header class="issue">
-    <div class="issue-kicker">Your library</div>
-    <h1 class="issue-title">Library</h1>
-    <div class="issue-line">
-      <span><b>{{ count }}</b> paper{{ "s" if count != 1 }} saved</span>
-      {% if count %}
-        <span class="sep">·</span>
-        <span>each one shapes your feed</span>
-      {% endif %}
+    {% if groups | length > 1 %}
+    <div class="rail-sec">
+      <h2>Your interests</h2>
+      <div class="rail-ints" role="group" aria-label="Show papers from">
+        <button type="button" class="rail-int is-all" data-lib-group="" aria-pressed="true">All saved<span class="n" data-lib-n="">{{ count }}</span></button>
+        {% for g in groups %}
+          <button type="button" class="rail-int{% if g.tone >= 0 %} tone-{{ g.tone }}{% else %} is-explore{% endif %}"
+                  data-lib-group="{{ g.key }}" aria-pressed="false">{{ g.label }}<span class="n" data-lib-n="{{ g.key }}">{{ g.papers | length }}</span></button>
+        {% endfor %}
+      </div>
+      <p class="rail-help lib-help">Grouped by meaning from what you save, open and ask about. Groups update as your interests change.</p>
     </div>
-  </header>
-  {% set library_tab = "saved" %}{% include "partials/library_tabs.html" %}
+    {% endif %}
+
+    {% if count %}
+    <div class="rail-sec lib-export">
+      <h2>Take it with you</h2>
+      <a class="rail-link" href="/saved.bib" download>Export as BibTeX</a>
+    </div>
+    {% endif %}
   </aside>
-  <section class="fx-main stack stack-4">
+
+  <section class="fx-main stack stack-4" aria-label="Saved papers">
   {% if opened == "1" %}
     <p class="lib-notice" role="status">Your library is open in this browser.{% if added %} {{ added }} paper{{ "s" if added != 1 }} saved here before {{ "were" if added != 1 else "was" }} added to it.{% endif %}</p>
   {% elif opened == "here" %}
@@ -33,15 +53,62 @@
   {% endif %}
 
   {% if count > 0 %}
-    <div class="feed">
-      {% for paper in papers %}
-        {% set position = loop.index0 %}
-        {% set source = "saved" %}
-        {% include "partials/paper_card.html" %}
+    <div class="lib-tools">
+      <label class="lib-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+        <span class="sr-only">Search your library</span>
+        <input type="search" id="lib-q" placeholder="Search your {{ count }} saved paper{{ 's' if count != 1 }}" autocomplete="off" data-lib-q>
+      </label>
+      <label class="lib-sort"><span class="sr-only">Sort</span>
+        <select id="lib-sort" data-lib-sort>
+          <option value="saved">Newest saved</option>
+          <option value="saved-old">Oldest saved</option>
+          <option value="pub">Newest published</option>
+          <option value="unopened">Not opened first</option>
+        </select>
+      </label>
+      <div class="seg lib-view" role="group" aria-label="View">
+        <button type="button" data-lib-view="cards" aria-pressed="true">Cards</button>
+        <button type="button" data-lib-view="list" aria-pressed="false">List</button>
+      </div>
+    </div>
+    <div class="lib-chips" role="group" aria-label="Quick filters">
+      <button type="button" class="lib-chip" data-lib-filter="" aria-pressed="true">All</button>
+      {% if unopened %}<button type="button" class="lib-chip" data-lib-filter="unopened" aria-pressed="false">Not opened <span class="n">{{ unopened }}</span></button>{% endif %}
+      <button type="button" class="lib-chip" data-lib-filter="week" aria-pressed="false">Saved this week</button>
+      {% if papers | selectattr("asked") | list %}<button type="button" class="lib-chip" data-lib-filter="asked" aria-pressed="false">Asked about</button>{% endif %}
+      {% if papers | selectattr("card_figure") | list %}<button type="button" class="lib-chip" data-lib-filter="fig" aria-pressed="false">Has a figure</button>{% endif %}
+    </div>
+    <p class="lib-status" role="status" aria-live="polite" data-lib-status hidden></p>
+
+    <div class="lib" data-lib-root>
+      {% set ns = namespace(pos=0) %}
+      {% for g in groups %}
+      <section class="lib-sec{% if g.tone >= 0 %} tone-{{ g.tone }}{% endif %}" data-lib-sec="{{ g.key }}"{% if g.label %} aria-labelledby="lib-h-{{ g.key }}"{% endif %}>
+        {% if g.label %}
+        <header class="lib-sec-h">
+          <h2 id="lib-h-{{ g.key }}"><span class="lib-dot" aria-hidden="true"></span>{{ g.label }}</h2>
+          <span class="lib-sec-n" data-lib-secn>{{ g.papers | length }} saved</span>
+        </header>
+        {% endif %}
+        <div class="lib-grid">
+          {% for paper in g.papers %}
+            {% set position = ns.pos %}{% set ns.pos = ns.pos + 1 %}
+            {% set group = g %}
+            {% include "partials/lib_card.html" %}
+          {% endfor %}
+        </div>
+      </section>
       {% endfor %}
     </div>
-  {% else %}
-    <div class="empty">
+    <div class="empty" data-lib-none hidden>
+      <p class="empty-title">No saved paper matches</p>
+      <p class="empty-body"><button type="button" class="link-btn" data-lib-reset>Show all saved papers</button></p>
+    </div>
+  {% endif %}
+
+    <div class="empty" data-lib-empty{% if count > 0 %} hidden{% endif %}>
       <p class="empty-title">Nothing saved yet</p>
       <p class="empty-body">
         Papers you save are what the feed learns from. One save is enough to
@@ -51,8 +118,6 @@
         <a href="/search" class="btn btn-primary btn-sm">Find papers</a>
       </div>
     </div>
-  {% endif %}
-
   </section>
 </div>
 {% endblock %}
