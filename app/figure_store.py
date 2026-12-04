@@ -18,7 +18,7 @@ arXiv:
 Only files the store is known to hold are fetched: the list of stored files is
 read once at start, so a figure the store has never seen costs no extra
 request and reader-facing latency never gets worse. Uploads go in one commit
-per batch (at most every UPLOAD_EVERY_S, or sooner past UPLOAD_BATCH files).
+per batch (every UPLOAD_EVERY_S, 10 min, or sooner at UPLOAD_BATCH files).
 
 Off unless FIG_STORE_REPO (e.g. "user/researchit-figures", a private dataset)
 and FIG_STORE_TOKEN (a token that can write to it) are both set. Uses
@@ -36,8 +36,10 @@ from app import errors, http_client
 
 REPO = os.getenv("FIG_STORE_REPO", "").strip()
 TOKEN = os.getenv("FIG_STORE_TOKEN", "").strip()
-UPLOAD_EVERY_S = int(os.getenv("FIG_STORE_UPLOAD_EVERY_S", "3600"))
-UPLOAD_BATCH = int(os.getenv("FIG_STORE_UPLOAD_BATCH", "200"))
+# Every 10 minutes, or at 50 files: deploys came less than an hour apart, and
+# each restart lost whatever was still waiting (2026-12-04).
+UPLOAD_EVERY_S = int(os.getenv("FIG_STORE_UPLOAD_EVERY_S", "600"))
+UPLOAD_BATCH = int(os.getenv("FIG_STORE_UPLOAD_BATCH", "50"))
 MAX_PER_COMMIT = 500
 RESTORE_TIMEOUT_S = 5.0
 HUB = "https://huggingface.co"

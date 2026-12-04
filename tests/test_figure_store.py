@@ -117,3 +117,7 @@ def test_the_figure_route_restores_before_going_to_arxiv(store, monkeypatch, tmp
     monkeypatch.setattr(figures, "_generate", never)
     path, data = asyncio.run(figures.thumbnail("2401.00001", 0, h8, "webp"))
     assert path is not None and Path(path).read_bytes() == b"RIFFstored"
+
+
+def test_uploads_run_often_enough_to_survive_frequent_deploys():
+    assert fs.UPLOAD_EVERY_S <= 900 and fs.UPLOAD_BATCH <= 100
