@@ -44,7 +44,7 @@ import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, Response
 
-from app import (arxiv_html, config, errors, features, http_client, paper_source_svc, runtime_stats,
+from app import (arxiv_html, config, errors, features, figure_store, http_client, paper_source_svc, runtime_stats,
                  svg_clean, thumbnails)
 
 router = APIRouter()
@@ -385,6 +385,9 @@ async def thumbnail(arxiv_id: str, n: int, h8: str, ext: str = "webp",
     path = _cache_path(arxiv_id, f"{n}-{h8}.{ext}")
     if path.exists():
         return path, None
+    # A deploy wiped the cache: a stored copy beats going back to arXiv.
+    if await figure_store.restore(arxiv_id, path.name, path):
+        return path, None
     if _failed_recently(path.with_suffix(".fail")):
         return None, None
     st = _get_state()
@@ -409,6 +412,8 @@ async def thumbnail(arxiv_id: str, n: int, h8: str, ext: str = "webp",
         errors.report("figures", f"thumbnail {key} failed", e)
     finally:
         st.in_flight.pop(key, None)
+        if path.exists():
+            figure_store.note_made(arxiv_id, path)
         if not fut.done():
             fut.set_result(data)
     return None, data
@@ -443,6 +448,8 @@ async def prepare(source, n: int, background: bool = False, before_fetch=None) -
     path = _cache_path(source.arxiv_id, m.group(0))
     if path.exists():
         return True
+    if await figure_store.restore(source.arxiv_id, path.name, path):
+        return True                                   # no arXiv request, no budget spent
     if _failed_recently(path.with_suffix(".fail")):
         return False
     if before_fetch is not None and not before_fetch():

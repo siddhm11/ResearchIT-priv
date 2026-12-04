@@ -78,11 +78,14 @@
 
   {% if paper.card_figure %}
     {% set f = paper.card_figure %}
+    {#- The first two cards are on screen at once: fetch their figures now and
+        first, not when lazy loading gets to them. -#}
+    {% set _first = (paper.position | default(99) | int) < 2 %}
     <figure class="pc-fig">
       <a class="plate" href="{{ href }}#sec-fig" aria-label="{{ f.label or 'Figure' }}: open the paper">
         <img src="{{ f.url }}" alt="{{ f.label }}{% if f.label %}: {% endif %}{{ f.caption }}"
              {% if f.w and f.h %}width="{{ f.w }}" height="{{ f.h }}" style="aspect-ratio: {{ f.w }} / {{ f.h }}"{% endif %}
-             loading="lazy" decoding="async">
+             {% if _first %}loading="eager" fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
       </a>
       <figcaption class="plate-cap">{% if f.label %}<b>{{ f.label }}</b>{% endif %}
         <span>{{ f.caption | truncate(140) }}</span><span class="credit">{{ f.credit }}</span></figcaption>
