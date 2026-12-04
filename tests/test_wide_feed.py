@@ -270,7 +270,9 @@ def test_the_feed_and_search_queue_what_they_showed(monkeypatch):
     from app.main import app
     from app.routers import recommendations as recs
     seen = []
+    monkeypatch.setenv("FIGURE_PREWARM", "on")
     monkeypatch.setattr(figure_prewarm, "enqueue", lambda ids: seen.append(list(ids)) or len(ids))
+    monkeypatch.setattr(figure_prewarm, "enqueue_ahead", lambda ids: len(ids))
 
     async def fake_build_feed(user_id, state, query_id, **kw):
         return {"user_id": user_id, "query_id": query_id, "ranked": ["2609.00001"], "tags": {}}
