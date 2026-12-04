@@ -155,6 +155,19 @@ def _cache_path(arxiv_id: str, name: str) -> Path:
     return Path(config.FIG_CACHE_DIR) / arxiv_id / name
 
 
+def is_ready(url: str | None) -> bool:
+    """True if figure `url` can be served at once: its file is in the cache or
+    the store holds a copy. Decorative figures (reading-list strips) show only
+    these, so a page never waits on arXiv for one."""
+    if not url:
+        return False
+    parts = url.rsplit("/", 2)
+    if len(parts) != 3 or _NAME.match(parts[2]) is None:
+        return False
+    arxiv_id, name = parts[1], parts[2]
+    return _cache_path(arxiv_id, name).exists() or figure_store.held(arxiv_id, name)
+
+
 def figure_failed(arxiv_id: str, url: str) -> bool:
     """Whether the figure at `url` (from figure_url) recently failed to be made here."""
     return _failed_recently(_cache_path(arxiv_id, url.rsplit("/", 1)[1]).with_suffix(".fail"))

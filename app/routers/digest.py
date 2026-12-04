@@ -29,7 +29,7 @@ from xml.sax.saxutils import escape
 from fastapi import APIRouter, Cookie, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from app import bots, card_data, config, db, digest_svc, email_svc, errors
+from app import bots, card_data, config, db, digest_svc, email_svc, errors, figure_prewarm
 from app.recommend.labels import cluster_tone
 from app.config import COOKIE_MAX_AGE, COOKIE_NAME
 from app.routers.library import _same_site
@@ -77,6 +77,10 @@ async def _dress(digest: dict | None, request: Request) -> dict | None:
             s["papers"] = [next(it) for _ in s["papers"]]
             s["tone"] = cluster_tone(s["cluster_id"]) if s.get("cluster_id") is not None else -1
             s["key"] = f"s{n}"
+        # This week's papers are new, so most are unread: queue them so their
+        # figures are there the next time the digest is opened.
+        if request is not None and not bots.is_bot(request):
+            await figure_prewarm.queue_shown([p["arxiv_id"] for p in dressed if not p.get("card_figure")])
     except Exception as e:                       # a plain digest beats no digest
         errors.report("digest", "dressing the digest failed", e)
     return digest
