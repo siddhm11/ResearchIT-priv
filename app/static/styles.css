@@ -1975,8 +1975,10 @@ a.src:hover { text-decoration: underline; }
 .rail-link:hover { color: var(--accent); }
 .rail-help { font-size: .76rem; color: var(--text-3); line-height: 1.45; margin: 0; }
 @media (max-width: 899px) { .rail-sec--desk { display: none; } }
+/* The rail is a flex column, which stretches .seg to its full width; the
+   buttons share that width so no empty strip is left beside them. */
 .seg { display: inline-flex; border: 1px solid var(--border-2); border-radius: var(--radius-sm); overflow: hidden; background: var(--surface); }
-.seg button { font-size: .8rem; font-weight: 560; padding: .38rem .75rem; color: var(--text-2); }
+.seg button { flex: 1 1 0; font-size: .8rem; font-weight: 560; padding: .38rem .75rem; color: var(--text-2); }
 .seg button + button { border-left: 1px solid var(--border-2); }
 .seg button:hover { color: var(--text); background: var(--surface-2); }
 .seg button[aria-pressed="true"] { background: var(--text); color: var(--bg); }

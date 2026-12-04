@@ -163,9 +163,14 @@ async def unsave(
     propensity: float = Form(default=0.0),
     policy_id: str = Form(default=""),
     layout: str = Form(default=""),
+    rerender: str = Form(default=""),
     user_id: str | None = Cookie(default=None, alias=COOKIE_NAME),
 ):
     """Undo a save. NOT a dislike.
+
+    `rerender=1` (a paper's own page) answers with the actions row in its
+    unsaved state, so Save comes back where Remove was; cards are hidden
+    instead and want no body.
 
     The "Remove" control on an already-saved card used to post to
     /not-interested, because that was the only unwind path that existed. So
@@ -202,7 +207,26 @@ async def unsave(
 
     us.drop_positive(user_id, paper_id)
 
-    resp = HTMLResponse(content="")
+    if rerender:
+        resp = templates.TemplateResponse(
+            request,
+            "partials/action_buttons.html",
+            {
+                "paper_id": paper_id,
+                "saved": False,
+                "dismissed": False,
+                "source": source,
+                "position": None if position == _NO_POSITION else position,
+                "query_id": query_id,
+                "ranker_version": ranker_version,
+                "candidate_source": candidate_source,
+                "cluster_id": cluster_id,
+                "propensity": propensity,
+                "policy_id": policy_id,
+            },
+        )
+    else:
+        resp = HTMLResponse(content="")
     resp.set_cookie(COOKIE_NAME, user_id, max_age=COOKIE_MAX_AGE, httponly=True)
     return resp
 
