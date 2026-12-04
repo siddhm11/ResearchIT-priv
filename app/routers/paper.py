@@ -428,19 +428,21 @@ async def cached_explanation(paper: dict) -> str | None:
         return None
     try:
         models = groq_svc.explanation_models()
-        for model in models:
-            text = await db.get_explanation(groq_svc.explain_cache_key(paper["arxiv_id"], abstract, model=model))
-            if text:
-                return text
         # The page may hold a cut abstract while the summary was written from
-        # the full one (explain() fetches it): then the keys differ. Fall back
-        # to this paper's newest summary from an accepted model.
-        import aiosqlite
-        async with aiosqlite.connect(config.DB_PATH) as conn:
-            rows = await (await conn.execute(
-                "SELECT explanation, model FROM paper_explanations WHERE arxiv_id = ? ORDER BY id DESC LIMIT 5",
-                (paper["arxiv_id"],))).fetchall()
-        return next((r[0] for r in rows if r[0] and r[1] in models), None)
+        # the full one (explain() fetches and saves it): try that text's keys
+        # too. Always through the cache key, never "this paper's newest row":
+        # the key carries the prompt version, and a lookup by arxiv_id alone
+        # kept serving summaries written under a retired prompt.
+        abstracts = [abstract]
+        if abstract_svc.is_truncated(abstract):
+            full = (await abstract_svc.stored([paper["arxiv_id"]])).get(paper["arxiv_id"])
+            if full and full != abstract:
+                abstracts.append(full)
+        for text_in in abstracts:
+            for model in models:
+                text = await db.get_explanation(groq_svc.explain_cache_key(paper["arxiv_id"], text_in, model=model))
+                if text:
+                    return text
     except Exception as e:                      # the page is worth serving without it
         print(f"[paper] explanation cache read failed: {e}")
     return None
