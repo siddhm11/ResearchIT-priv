@@ -429,11 +429,13 @@ async def figure(arxiv_id: str, name: str, request: Request):
     return Response(status_code=404)
 
 
-async def prepare(source, n: int, background: bool = False) -> bool:
+async def prepare(source, n: int, background: bool = False, before_fetch=None) -> bool:
     """Make figure n ready in the cache, as a page request for it would.
 
     background=True (the warm-up) waits for a background slot first, and only
-    when there is something to fetch, so a cached figure costs no slot."""
+    when there is something to fetch, so a cached figure costs no slot.
+    before_fetch, if given, is called only when a fetch is about to happen; a
+    False answer skips it (the warm-up's daily budget)."""
     url = figure_url(source, n)
     m = _NAME.match(url.rsplit("/", 1)[1]) if url else None
     if m is None:
@@ -442,6 +444,8 @@ async def prepare(source, n: int, background: bool = False) -> bool:
     if path.exists():
         return True
     if _failed_recently(path.with_suffix(".fail")):
+        return False
+    if before_fetch is not None and not before_fetch():
         return False
     if background and not await paper_source_svc.pace(background=True):
         return False

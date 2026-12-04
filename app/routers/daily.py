@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Cookie, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from app import bots, card_data, daily_pages, db, errors, features, trending_topics
+from app import bots, card_data, daily_pages, db, errors, features, figure_prewarm, trending_shelf, trending_topics
 from app.config import COOKIE_NAME
 from app.routers import share
 from app.routers.trending import _with_reader
@@ -20,6 +20,13 @@ router = APIRouter()
 POLICY = "daily_page_v1"
 SOURCE = "hf_daily"
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _older_than_shelf(day: str) -> bool:
+    """True for a day the trending shelf no longer holds (it keeps the last
+    trending_shelf.DAYS, today included), so nothing queues its figures."""
+    today = datetime.now(timezone.utc).date()
+    return date.fromisoformat(day) <= today - timedelta(days=trending_shelf.DAYS)
 
 
 def long_day(day: str) -> str:
@@ -54,7 +61,12 @@ async def day_page(day: str, request: Request,
                  "policy_id": POLICY} for p in papers])
         except Exception as e:  # pragma: no cover - analytics must not cost the page
             errors.report("daily", "exposure write failed", e)
-    await card_data.add_figures(papers[:3], request)
+    # Every paper that already has a saved figure shows it (local reads only).
+    await card_data.add_figures(papers, request)
+    # The shelf queues the last week's papers itself; an older day's papers are
+    # queued (behind the feed's) when a person opens it, never for a crawler.
+    if reader and _older_than_shelf(day):
+        await figure_prewarm.queue_shown([p["arxiv_id"] for p in papers if not p.get("card_figure")])
     label = long_day(day)
     top = papers[0]
     description = (f"The {len(papers)} papers on Hugging Face Daily Papers for {label}, most upvoted first. "

@@ -24,7 +24,7 @@ from collections import OrderedDict
 import numpy as np
 from fastapi import APIRouter, Request, Cookie
 from fastapi.responses import HTMLResponse
-from app import card_data, config, db, discovery_svc, errors, features, figure_prewarm, qdrant_svc, arxiv_svc, runtime_stats, trending_shelf, turso_svc, user_state as us
+from app import bots, card_data, config, db, discovery_svc, errors, features, figure_prewarm, qdrant_svc, arxiv_svc, runtime_stats, trending_shelf, turso_svc, user_state as us
 from app.config import (
     COOKIE_NAME, COOKIE_MAX_AGE, REC_LIMIT, REC_MIN_POSITIVES, CLUSTER_POSITIVE_LIMIT,
     DEFAULT_TRENDING_CATEGORIES,
@@ -195,6 +195,13 @@ def _take(pool: list[str], entry: dict, seen: set[str], n: int) -> list[str]:
     return out
 
 
+def _unserved(entry: dict, seen: set[str], n: int) -> list[str]:
+    """The next n ranked ids a later page of this pool would serve, in order."""
+    emitted = entry.get("emitted") or set()
+    out = [aid for aid in entry.get("ranked") or [] if aid not in emitted and aid not in seen]
+    return out[:n]
+
+
 async def _cold_start_order(
     user_id: str, pool: list[str],
 ) -> tuple[list[str], dict[str, float]]:
@@ -318,6 +325,7 @@ async def _serve_recommendations(
     if entry is not None and entry.get("user_id") != user_id:
         entry = None
 
+    built = entry is None
     if entry is None:
         query_id = str(uuid.uuid4())
         page = 1
@@ -399,8 +407,15 @@ async def _serve_recommendations(
         papers = await card_data.enrich(papers, request)
     cards_ms = int((time.perf_counter() - t_cards) * 1000)
     # Cards only show figures already saved; queue this page's papers so the
-    # warm-up reads them (slowly, in the background) for next time.
-    figure_prewarm.enqueue([p["arxiv_id"] for p in papers if p.get("arxiv_id")])
+    # warm-up reads them (slowly, in the background) for next time. A crawler
+    # spends none of the warm-up's daily budget (§3.11).
+    if not bots.is_bot(request):
+        await figure_prewarm.queue_shown([p["arxiv_id"] for p in papers if p.get("arxiv_id")])
+        # A just-built pool: its next pages are what this reader sees next,
+        # and the 7-day impression filter means a paper read only after it was
+        # shown rarely comes back. Queue them ahead, once per pool.
+        if built:
+            await figure_prewarm.queue_ahead(_unserved(entry, seen, figure_prewarm.READ_AHEAD))
 
     ctx = {
         "card_v2": card_v2,
