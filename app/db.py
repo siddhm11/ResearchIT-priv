@@ -794,6 +794,24 @@ async def get_current_feedback(user_id: str) -> list[dict]:
         return [dict(row) for row in await cur.fetchall()]
 
 
+async def get_paper_activity(user_id: str, paper_ids: list[str]) -> dict[str, dict]:
+    """What a reader has done with each paper beyond saving it: opened it (a
+    click or a direct visit) and asked about it. One local read, for the
+    Library's "not opened" / "asked" marks."""
+    if not paper_ids:
+        return {}
+    marks = ",".join("?" * len(paper_ids))
+    async with aiosqlite.connect(DB_PATH) as conn:
+        cur = await conn.execute(
+            f"""SELECT paper_id,
+                       MAX(event_type IN ('click', 'view')) AS opened,
+                       MAX(event_type = 'ask') AS asked
+                FROM interactions
+                WHERE user_id = ? AND paper_id IN ({marks}) AND event_type IN ('click', 'view', 'ask')
+                GROUP BY paper_id""", (user_id, *paper_ids))
+        return {pid: {"opened": bool(o), "asked": bool(a)} for pid, o, a in await cur.fetchall()}
+
+
 # ── Metadata cache helpers ────────────────────────────────────────────────────
 
 async def get_cached_metadata(arxiv_id: str) -> dict | None:

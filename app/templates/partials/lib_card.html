@@ -1,0 +1,67 @@
+{#
+  One saved paper in the Library (doc 06, 2026-12-04). The same markup draws
+  both views: a card in "Cards", a row in "List" (styles.css, .lib--list).
+
+  Shows the figure when one is saved, the plain-language summary when one is
+  cached (else the abstract's opening), when it was saved and whether it was
+  opened or asked about. data-* carry what the page's search, sort and filters
+  read (app.js, Library). The links carry no ranking fields: the Library is
+  not a ranked surface, so a visit from it is an ordinary paper view (§3.11).
+
+  Expects `paper` (enriched: card_figure, card_plain, saved_at, opened, asked),
+  `group` (its interest group) and `position`.
+#}
+{%- set pid = paper.arxiv_id -%}
+{%- set title = paper.title | plaintex -%}
+{%- set summary = (paper.card_plain or (paper.abstract | plaintex | lead) or "") -%}
+{%- set f = paper.card_figure -%}
+{%- set year = (paper.year | string) if paper.year else ((paper.published or "")[:4]) -%}
+{%- set who = paper | byline -%}
+<article class="card lib-card{% if group.tone >= 0 %} tone-{{ group.tone }}{% endif %}"
+         id="paper-{{ pid }}" data-arxiv-id="{{ pid }}"
+         data-text="{{ (title ~ ' ' ~ who ~ ' ' ~ (paper.authors or '') ~ ' ' ~ summary ~ ' ' ~ pid) | lower }}"
+         data-saved="{{ paper.saved_at }}" data-pub="{{ paper.published or year }}" data-pos="{{ position }}"
+         data-opened="{{ 1 if paper.opened else 0 }}" data-asked="{{ 1 if paper.asked else 0 }}"
+         data-fig="{{ 1 if f else 0 }}" data-group="{{ group.key }}">
+  {% if f %}
+  <a class="lib-fig" href="/p/{{ pid }}#sec-fig" tabindex="-1" aria-hidden="true"
+     title="{{ f.label }}{% if f.label and f.credit %} · {% endif %}{{ f.credit }}">
+    <img src="{{ f.url }}" alt="" loading="{{ 'eager' if position < 3 else 'lazy' }}" decoding="async"
+         {% if f.w and f.h %}width="{{ f.w }}" height="{{ f.h }}"{% endif %}>
+  </a>
+  {% else %}
+  {#- No figure saved: a cover, as on trending cards: the field, then what the
+      paper calls itself, set large. -#}
+  <a class="lib-fig lib-fig--none" href="/p/{{ pid }}" tabindex="-1" aria-hidden="true">
+    {%- set name = title | short_name(0) %}
+    {%- if name %}
+    <span class="lib-cover-k">{{ paper.category | field_name or "arXiv" }}</span>
+    <span class="lib-cover-name">{{ name }}</span>
+    {%- else %}
+    <span class="lib-cover-k">arXiv {{ pid }}</span>
+    <span class="lib-cover-name">{{ paper.category | field_name or "Research paper" }}</span>
+    {%- endif %}
+  </a>
+  {% endif %}
+  <div class="lib-body">
+    <div class="lib-meta">
+      {% if paper.category %}<span class="cat {{ paper.category | cat_class }}">{{ paper.category }}</span>{% endif %}
+      {% if paper.asked %}<span class="lib-st lib-st--asked">Asked</span>
+      {% elif not paper.opened %}<span class="lib-st lib-st--new">Not opened</span>
+      {% else %}<span class="lib-st">Opened</span>{% endif %}
+    </div>
+    <h3 class="lib-title"><a href="/p/{{ pid }}">{{ title }}</a></h3>
+    {% if who %}<p class="lib-who">{{ who }}{% if year %} · {{ year }}{% endif %}</p>{% endif %}
+    {% if summary %}<p class="lib-sum">{{ summary }}</p>{% endif %}
+    <div class="lib-foot">
+      <span class="lib-when">{% if paper.saved_at %}Saved {{ paper.saved_at | ago }}{% endif %}</span>
+      <span class="lib-acts">
+        <a class="btn btn-sm btn-quiet" href="/p/{{ pid }}#chat">Ask</a>
+        {#- data-action="unsave": removing is an undo, never a dislike (§3.6b). -#}
+        <button type="button" class="btn btn-sm btn-pass" data-dismiss data-action="unsave"
+                data-paper-id="{{ pid }}"
+                data-vals='{{ {"source": "saved", "position": position} | tojson }}'>Remove</button>
+      </span>
+    </div>
+  </div>
+</article>

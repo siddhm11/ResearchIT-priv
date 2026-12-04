@@ -1752,3 +1752,10 @@ produce a headline would break "never claim more than the data shows".
 **Supersedes:** thumbnails living only in `/tmp/figcache`, wiped by every deploy.
 **Rationale:** After a deploy a 10-card page waited ~14 s for its last figure, re-fetched from arXiv through the readers' pacer (one request per 2 s), while the rows pointing at the files had replicated. File size was not the bottleneck: cached figures already take ~1 s to first byte through the HF proxy.
 **Action items:** owner creates the private dataset and a write token, and sets both as Space secrets; raises `FIGURE_PREWARM_DAILY` to 1,500 (arXiv's 15 s crawl delay allows ~2,880 papers a day).
+
+### 2026-12-04 — The Library groups saves by interest and shows figures, status and search
+
+**Decision:** /saved groups a reader's saved papers by their interest clusters (`user_clusters`, labelled with `label_clusters` like the feed; one list with no headers when there is only one group), most important first, newest save first inside each. Each card shows the saved figure, else a cover (field + the paper's own name), the cached plain summary (else the abstract's opening), "Saved N ago", and Not opened / Opened / Asked from the interactions log. Search, sort, quick filters (not opened, this week, asked, has a figure), the interest filter and a Cards/List switch run in the page; counts follow removals. `/saved.bib` exports arXiv-style BibTeX. The Library is not a ranked surface: its links carry no ranking fields, and Remove is an `unsave` (§3.6b).
+**Supersedes:** a flat grid of abstract-only cards in save order.
+**Rationale:** Research on bookmark and read-later use: most people never make folders (Abrams & Baecker 1997: 99% of users with under 35 bookmarks had none), re-finding is a major use (up to 40% of queries re-find; Teevan 2007), and a library that only stores gets abandoned. The clusters already exist, so readers get folders without filing.
+**Action items:** "New papers like these" per interest is next; it is a ranked surface and needs query_id, propensity and policy_id.

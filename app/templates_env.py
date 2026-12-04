@@ -393,3 +393,55 @@ templates.env.globals["space_paper_url"] = config.space_paper_url
 # Search-engine ownership tokens (docs/AEO-PLAN.md); empty renders nothing.
 templates.env.globals["google_site_verification"] = config.GOOGLE_SITE_VERIFICATION
 templates.env.globals["bing_site_verification"] = config.BING_SITE_VERIFICATION
+
+
+# ── Library helpers ──────────────────────────────────────────────────────────
+
+_TEX_CMD = re.compile(r"\\(?:textit|emph|textbf|textsc|texttt|textrm|textsf|textnormal|mathrm|mathbf|mathit|mathcal|text|underline)\{([^{}]*)\}")
+_TEX_MATH = re.compile(r"\$([^$]{1,80})\$")
+
+
+def plaintex(text: str | None) -> str:
+    """Card text without TeX markup: "$\\phi$-Balancing" -> "phi-Balancing",
+    "\\textit{sparse}" -> "sparse". Cards are plain text; KaTeX runs only on
+    paper pages, so raw markup showed on every other card (audit, 2026-12-04)."""
+    if not text:
+        return ""
+    out = _TEX_CMD.sub(r"\1", text)
+    out = _TEX_MATH.sub(lambda m: m.group(1).replace("\\", "").replace("{", "").replace("}", ""), out)
+    return out
+
+
+def ago(ts: str | None) -> str:
+    """'2026-12-01 09:30:00' (UTC) -> 'today', 'yesterday', '3 days ago',
+    '2 weeks ago', '4 months ago'."""
+    from datetime import datetime, timezone
+    if not ts:
+        return ""
+    try:
+        when = datetime.fromisoformat(str(ts).replace("Z", "")[:19]).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return ""
+    days = (datetime.now(timezone.utc) - when).days
+    if days <= 0:
+        return "today"
+    if days == 1:
+        return "yesterday"
+    if days < 14:
+        return f"{days} days ago"
+    if days < 60:
+        return f"{days // 7} weeks ago"
+    if days < 730:
+        return f"{days // 30} months ago"
+    return f"{days // 365} years ago"
+
+
+def field_name(code: str | None) -> str:
+    """"cs.CL" -> "Language & NLP": the names interests are labelled with."""
+    from app.recommend.labels import _name_for
+    return _name_for(code) if code else ""
+
+
+templates.env.filters["plaintex"] = plaintex
+templates.env.filters["field_name"] = field_name
+templates.env.filters["ago"] = ago
