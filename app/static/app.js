@@ -106,6 +106,7 @@
     clearTimeout(p.timer);
     pending.delete(id);
     if (p.card) p.card.classList.remove('is-leaving');
+    if (p.restore) p.restore();
   }
 
   function dismissPaper(btn) {
@@ -114,7 +115,9 @@
     var seed = btn.closest('.seed-row');
     if (seed) { unsaveSeed(btn, seed, id); return; }
     var card = btn.closest('.card, .shelf-card');
-    if (!card) return;
+    /* A paper's own page has no card to hide: the buttons sat in the page
+       header, found no card and silently did nothing. */
+    if (!card) { actOnPage(btn, id); return; }
 
     var vals = {};
     try { vals = JSON.parse(btn.getAttribute('data-vals') || '{}'); } catch (e) { vals = {}; }
@@ -128,6 +131,52 @@
       timer: setTimeout(function () { commitDismiss(id); }, UNDO_MS)
     });
     showUndoToast(id, action);
+  }
+
+  /* Save/Pass row on a paper's own page (#actions-<id>).
+     Remove: un-save at once and ask the server for the row in its unsaved
+     state (rerender=1), so Save comes back. Un-saving is an undo, never a
+     dislike, so there is nothing to defer.
+     Pass: deferred with Undo like a card; the button shows it was pressed. */
+  function actOnPage(btn, id) {
+    var row = btn.closest('[id^="actions-"]');
+    var vals = {};
+    try { vals = JSON.parse(btn.getAttribute('data-vals') || '{}'); } catch (e) { vals = {}; }
+    var action = btn.getAttribute('data-action') || 'not-interested';
+    if (action === 'unsave') {
+      var body = payloadFor(vals);
+      body.append('rerender', '1');
+      btn.disabled = true;
+      fetch(endpointFor(id, 'unsave'), { method: 'POST', body: body })
+        .then(function (r) {
+          if (!r.ok) throw new Error(r.status);
+          return r.text();
+        })
+        .then(function (html) {
+          if (row && html) {
+            row.innerHTML = html;
+            if (window.htmx) window.htmx.process(row);
+          }
+          var t = makeToast('Removed from your library');
+          if (t) setTimeout(function () { closeToast(t); }, 2600);
+        })
+        .catch(function () {
+          btn.disabled = false;
+          showError('Couldn’t remove that just now. Try again.');
+        });
+      return;
+    }
+    var label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Passed';
+    pending.set(id, {
+      card: null,
+      vals: vals,
+      action: action,
+      restore: function () { btn.disabled = false; btn.textContent = label; },
+      timer: setTimeout(function () { commitDismiss(id); }, UNDO_MS)
+    });
+    showUndoToast(id, action, 'We’ll show fewer papers like this');
   }
 
   /* Remove on an onboarding seed row. The row is a pick list, not a card, so
@@ -189,10 +238,12 @@
     return t;
   }
 
-  function showUndoToast(id, action) {
-    var t = makeToast(action === 'unsave'
+  function showUndoToast(id, action, message) {
+    var t = makeToast(message || (action === 'unsave'
       ? 'Removed from your library'
-      : 'Removed from your feed');
+      : location.pathname.indexOf('/search') === 0
+        ? 'Hidden from these results'
+        : 'Removed from your feed'));
     if (!t) return;
     var undo = document.createElement('button');
     undo.type = 'button';
@@ -597,8 +648,13 @@
   var WIDE = window.matchMedia ? window.matchMedia('(min-width: 1180px)') : { matches: false };
   var ROW_PX = 4, GAP_PX = 16;
 
+  /* [data-card-grid]: Search and Library use the feed's frame and two
+     columns too (doc 06, 2026-12-04); only the feed has the interest rail. */
+  /* [data-grid2]: two columns laid out by CSS alone (a reading list's
+     numbered rows); counted as grid2 for the interactions log, never packed. */
+  var GRID_SEL = '[data-wide-feed], [data-card-grid], [data-grid2]';
   function gridOn() {
-    return !!document.querySelector('[data-wide-feed]') && WIDE.matches;
+    return !!document.querySelector(GRID_SEL) && WIDE.matches;
   }
 
   /* Which layout an interaction happened in, for the interactions log: a grid
@@ -616,12 +672,12 @@
   }
 
   function layoutFeed() {
-    var feed = document.querySelector('[data-wide-feed] .feed');
-    if (!feed) return;
-    Array.prototype.forEach.call(feed.children, function (el) {
-      if (!el.classList.contains('card') && !el.classList.contains('shelf')) return;
-      if (spanObserver && !el.hasAttribute('data-span')) { el.setAttribute('data-span', '1'); spanObserver.observe(el); }
-      setSpan(el);
+    document.querySelectorAll('[data-wide-feed] .feed, [data-card-grid] .fx-main .feed').forEach(function (feed) {
+      Array.prototype.forEach.call(feed.children, function (el) {
+        if (!el.classList.contains('card') && !el.classList.contains('shelf')) return;
+        if (spanObserver && !el.hasAttribute('data-span')) { el.setAttribute('data-span', '1'); spanObserver.observe(el); }
+        setSpan(el);
+      });
     });
   }
 
@@ -732,6 +788,7 @@
   });
 
   function refreshWideFeed() {
+    if (document.querySelector('[data-card-grid]')) layoutFeed();
     if (!document.querySelector('[data-wide-feed]')) return;
     railCounts();
     applyFilter();

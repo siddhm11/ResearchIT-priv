@@ -42,6 +42,9 @@
          id="paper-{{ paper.arxiv_id }}" data-arxiv-id="{{ paper.arxiv_id }}">
 
   {% if paper.previously_shown %}<span class="small muted">Previously discovered</span>{% endif %}
+  {#- card_note: a line the including page adds (Recent: when it was opened). Inside
+      the card so a two-column grid keeps it with its paper. -#}
+  {% if card_note is defined and card_note %}<span class="small muted card-note">{{ card_note }}</span>{% endif %}
 
   {% if interest %}
     <span class="card-interest">{{ interest }}</span>

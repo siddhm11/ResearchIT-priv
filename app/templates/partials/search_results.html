@@ -11,44 +11,23 @@
   <title>{% if query %}{{ query }} — Search{% else %}Search{% endif %} — ResearchIT</title>
 {% endif %}
 {% set start = start | default(0) %}
-{% macro search_filters() %}
-  {# Sort, year and area rearrange or narrow the search's top 50; no new search runs (audit F18). #}
-  {# The query comes from the search box (hx-include), so it is written once on the page. #}
-  {# Each choice says how many of the 50 it keeps, given the other menu's choice. #}
-  <form class="search-filters" hx-get="/search" hx-target="#search-results" hx-push-url="true"
-        hx-trigger="change" hx-include="#search-q" hx-indicator="#search-loading"
-        aria-label="Sort and narrow these results">
-    <label><span class="sf-l">Sort</span>
-      <select name="sort">
-        {% for key, label in sorts.items() %}<option value="{{ '' if key == 'relevance' else key }}"{% if sort == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
-      </select>
-    </label>
-    <label><span class="sf-l">Published</span>
-      <select name="since">
-        {% for value, label, n in options.published %}<option value="{{ value }}"{% if since == value %} selected{% endif %}{% if n == 0 and since != value %} disabled{% endif %}>{{ label }} · {{ n }}</option>{% endfor %}
-      </select>
-    </label>
-    <label><span class="sf-l">Area</span>
-      <select name="area">
-        {% for value, label, n in options.areas %}<option value="{{ value }}"{% if area == value %} selected{% endif %}>{{ label }} · {{ n }}</option>{% endfor %}
-      </select>
-    </label>
-  </form>
-{% endmacro %}
+{#- The rail's menus count this search's results, so each answer replaces them. -#}
+{% if with_title %}
+<div id="search-rail" class="rail-sec" hx-swap-oob="true">
+  {%- if query and options and (papers or narrowed) %}{% include "partials/search_filters.html" %}{% endif -%}
+</div>
+{% endif %}
 {% if papers %}
   <div class="stack stack-4"{% if search_meta and search_meta.cached %} data-cached{% endif %}>
 
     <div class="search-meta">
       {% set n_shown = matched if matched is defined and matched else papers | length %}
       <span>{{ n_shown }} result{{ "s" if n_shown != 1 else "" }}</span>
-      {% if search_meta and search_meta.total_time_ms is defined %}
-        <span>{{ search_meta.total_time_ms }}ms</span>
-      {% endif %}
+      {#- Timings are for the owner (below), not readers: "2963ms" read as debug text. -#}
       {% if search_meta and search_meta.rewritten_query %}
         <span>searched as &ldquo;{{ search_meta.rewritten_query }}&rdquo;</span>
       {% endif %}
     </div>
-    {% if query and options %}{{ search_filters() }}{% endif %}
     {% if narrowed or (sort is defined and sort != 'relevance') %}
       <p class="small muted" role="status">
         {%- if narrowed %}{{ matched }} of this search's {{ pool_n }} best matches{% else %}This search's {{ pool_n }} best matches{% endif %}
@@ -130,7 +109,6 @@
   {% endif %}
 
 {% elif query and narrowed %}
-  {% if options %}{{ search_filters() }}{% endif %}
   <div class="empty">
     <p class="empty-title">None of this search's 50 best matches fits</p>
     <p class="empty-body">Try another year or area, or

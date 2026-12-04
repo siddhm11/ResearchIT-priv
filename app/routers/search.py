@@ -371,12 +371,19 @@ async def search(
                 "query": q,
                 "has_recs": state.has_enough_for_recs(),
                 "search_meta": search_meta,
+                "examples": _examples(),
                 **paging,
             },
         )
 
     resp.set_cookie(COOKIE_NAME, user_id, max_age=COOKIE_MAX_AGE, httponly=True)
     return resp
+
+
+def _examples() -> tuple[str, ...]:
+    """The front page's example searches, offered on an empty search page."""
+    from app.routers.welcome import EXAMPLES
+    return EXAMPLES
 
 
 @router.get("/api/search/summary", response_class=HTMLResponse)

@@ -7,7 +7,9 @@
 #}
 {% block title %}Rising AI research topics, {{ label }} — Hugging Face Daily Papers trend report — ResearchIT{% endblock %}
 {% block content %}
-<div class="wrap wrap--trend prose-page report-page">
+<div class="wrap wrap--wide fx trend-frame">
+  <aside class="rail" aria-label="Trending">{% set current = "reports" %}{% include "partials/trending_rail.html" %}</aside>
+  <section class="fx-main prose-page report-page">
   <header class="issue">
     <div class="issue-kicker"><a href="/trending/reports">Trend reports</a></div>
     <h1 class="issue-title">Rising and cooling AI research topics, {{ label }}</h1>
@@ -73,5 +75,6 @@
     <a href="/trending">Today's trends</a>
     {% if newer %}<a href="/trending/{{ newer }}">{{ newer_label }} →</a>{% endif %}
   </nav>
+  </section>
 </div>
 {% endblock %}

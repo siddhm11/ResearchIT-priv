@@ -10,23 +10,23 @@
 #}
 
 {% block content %}
-<div class="wrap wrap--feed stack stack-4 search-page{% if query %} has-query{% endif %}">
-
-  <header class="issue">
-    <div class="issue-kicker">Semantic search</div>
-    {#
-      The heading names the page, like every other masthead; it never repeats
-      the query. The query lives in the box below and in the tab title, and
-      nowhere else on the page (reported 2026-10-23: the same sentence ran as
-      the heading, in the box and in the result count).
-    #}
-    <h1 class="issue-title">Find papers</h1>
-    <div class="issue-line">
-      <span>{{ corpus_label() }} arXiv papers</span>
-      <span class="sep">·</span>
-      <span>matched by meaning and by keywords</span>
+{#
+  Same frame as the feed (doc 06, 2026-12-04): a rail with the page's own
+  controls (here Sort, Published, Area) and two columns of cards. The menus
+  live in the rail; each search answer replaces them out of band
+  (partials/search_results.html), since they count that search's results.
+#}
+<div class="wrap wrap--wide fx search-page{% if query %} has-query{% endif %}" data-card-grid>
+  <aside class="rail" aria-label="Search options">
+    <header class="rail-head">
+      <h1 class="rail-title">Find papers</h1>
+      <span class="rail-date">{{ corpus_label() }} arXiv papers · matched by meaning and by keywords</span>
+    </header>
+    <div class="rail-sec" id="search-rail">
+      {%- if query and options %}{% include "partials/search_filters.html" %}{% endif -%}
     </div>
-  </header>
+  </aside>
+  <section class="fx-main stack stack-4" aria-label="Search">
 
   <form class="searchbar"
         hx-get="/search"
@@ -43,6 +43,11 @@
            {% if not query %}autofocus{% endif %} />
     <button class="btn btn-primary btn-sm" type="submit">Search</button>
   </form>
+  {% if not query and examples %}
+    <p class="wl-try"><span>Try</span>
+      {% for q in examples %}<a href="/search?q={{ q | urlencode }}">{{ q }}</a>{% endfor %}
+    </p>
+  {% endif %}
 
   {#
     --block matters: `.skel` widths are percentages, and the default
@@ -75,6 +80,6 @@
     {% include "partials/search_results.html" %}
   </div>
   {% endif %}
-
+  </section>
 </div>
 {% endblock %}

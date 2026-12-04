@@ -10,7 +10,8 @@
 {% block title %}Your weekly digest — ResearchIT{% endblock %}
 
 {% block content %}
-<div class="wrap wrap--feed digest-page">
+<div class="wrap wrap--wide fx lib-page" data-card-grid>
+  <aside class="rail" aria-label="Library">
   <header class="issue">
     <div class="issue-kicker">Weekly digest</div>
     <h1 class="issue-title">New papers in your interests</h1>
@@ -20,6 +21,8 @@
     {% endif %}
   </header>
   {% if own %}{% set library_tab = "digest" %}{% include "partials/library_tabs.html" %}{% endif %}
+  </aside>
+  <section class="fx-main stack stack-4 digest-page">
 
   {% if notice %}
   <p class="dg-notice" role="status">
@@ -89,6 +92,7 @@
     </section>
     {% endif %}
   {% endif %}
+  </section>
 </div>
 {% endblock %}
 

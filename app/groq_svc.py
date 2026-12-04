@@ -11,6 +11,7 @@ Responsibilities:
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import re
 import threading
 import time
@@ -35,6 +36,13 @@ async def _routed(task: str, messages: list[dict], *, subject: str | None = None
             task, messages, llm_router.configured_models(task), valid)
     except ValueError:
         result = llm_router.Generation("configuration_error")
+    if task == "explain" and result.text:
+        if leaks_pipeline(result.text):
+            # Same as the model's own INSUFFICIENT: no summary beats one that
+            # tells the reader what the pipeline could not see.
+            result = dataclasses.replace(result, outcome="abstained", text=None)
+        else:
+            result = dataclasses.replace(result, text=" ".join(result.text.split()))
     print(f"[groq_svc] task={task} outcome={result.outcome} model={result.model} "
           f"attempts={result.attempts} elapsed_ms={result.elapsed_ms} tokens={result.total_tokens}")
     from app import ai_usage
@@ -714,9 +722,10 @@ def _run_summary(client, prompt: str) -> Completion:
 
 # ── Plain-language paper explanation ─────────────────────────────────────────
 #
-# An arXiv abstract is written for peers. A reader from an adjacent field — the
-# person this product is FOR, per doc 01 — bounces off the vocabulary before
-# reaching the idea. This turns one abstract into three plain sentences.
+# An arXiv abstract is written for peers. "In plain terms" is for everyone
+# else: two or three short sentences a child could follow (doc 06, 2026-12-04;
+# v1's three sentences "for capable readers in a different field" came out
+# barely simpler than the abstract they replaced).
 #
 # Hallucination control follows doc 07 §A.6: the prompt is constrained to the
 # supplied text, temperature is low, and the output is short enough that there
@@ -724,25 +733,66 @@ def _run_summary(client, prompt: str) -> Completion:
 # is prompt-level, and the UI labels the result as generated rather than
 # presenting it as the paper's own words.
 
-_EXPLAIN_PROMPT_VERSION = "v1"
+# In every cache key: bumping it makes cards show the abstract until a summary
+# under the new prompt is written (the paper page or plain_prewarm writes it;
+# the feed only ever reads).
+_EXPLAIN_PROMPT_VERSION = "v2"
 
-_EXPLAIN_SYSTEM = """You explain research papers to capable readers who work in \
-a DIFFERENT field. They are not beginners — do not talk down — but they do not \
-share this paper's vocabulary.
-
-Write exactly three sentences:
-1. The problem, in ordinary language.
-2. What the authors actually did.
-3. What they found, and why it matters.
+_EXPLAIN_SYSTEM = """You explain a research paper to a curious 12-year-old \
+in 2 or 3 short sentences, 45 words at most: the problem, what the researchers \
+did, and why it matters as far as the title and abstract say.
 
 RULES:
-- Use ONLY what the title and abstract state. Introduce no method, dataset, \
-number or claim that is not there.
-- Expand or avoid jargon and acronyms. If a term is unavoidable, gloss it in \
-the same sentence.
-- No LaTeX, no notation, no markdown, no preamble, no bullet points.
-- If the abstract is too truncated or vague to summarise honestly, reply with \
-exactly: INSUFFICIENT"""
+- Everyday words, short sentences, no jargon or acronyms. Explain a needed \
+idea with a familiar comparison, never one that changes the facts.
+- Say ONLY what the title and abstract support: no added number, method, use, \
+benefit or result ("faster", "safer") they do not state. If they give no \
+results, say what the researchers set out to do.
+- Keep every relationship exactly as stated: what causes, changes or depends \
+on what, and which way. Simpler words, never a different claim.
+- Name the real subject ("AI models that translate languages", "a virus in \
+tulips"). Never "computer brains" or "brain-like" unless it is about brains.
+- If a finding is too technical to say exactly in simple words, say what they \
+worked out and which question it answers. Accurate beats vivid.
+- Write about "the researchers", never "we"; about the research, never the \
+abstract or anything missing or cut off.
+- Plain text only. A hard subject is no reason to refuse. Only if the title \
+and abstract are too vague to say what the research is about, reply exactly: \
+INSUFFICIENT
+
+EXAMPLE (BERT): Researchers wanted AI models to understand a word by reading \
+the words on both sides of it. They trained a model called BERT by hiding \
+words in text and asking it to guess them. With a little extra training it \
+beat earlier models on eleven language tests."""
+
+# A reply that talks about its input instead of the research ("The abstract is
+# truncated before describing the results, so the findings cannot be
+# summarized") is a refusal in disguise and must never reach a reader. Matched
+# phrases are about the source text or the model's own limits, not about any
+# paper's subject: "abstract algebra" or "a truncated series" do not match.
+_PIPELINE_LEAK = re.compile(
+    r"^\W*insufficient\b|\binsufficient (?:information|detail|details|context)\b"
+    r"|\b(?:the|this|its|provided|given) (?:abstract|excerpt|snippet)\b"
+    r"(?!\s+(?:algebra|algebraic|reasoning|idea|ideas|concept|concepts|structure|"
+    r"structures|space|spaces|setting|framework|notion|object|objects|shape|shapes|"
+    r"pattern|patterns|version|form|level|model|models|theory|art|thinking|thought)\b)"
+    r"|\b(?:abstract|text|excerpt|summary|description|input) (?:is|was|seems|appears) "
+    r"(?:cut|truncated|incomplete|missing|unclear)"
+    r"|\b(?:cut off|truncated|incomplete) (?:before|mid|after|here|at)\b"
+    r"|\b(?:cannot|can't|can not|could not|couldn't|unable to|not possible to) "
+    r"(?:be )?summari[sz]ed?\b"
+    r"|\b(?:results|findings|details|specifics|numbers|outcomes?) (?:is|are|was|were) not "
+    r"(?:stated|specified|provided|given|described|mentioned|reported|included|detailed)\b"
+    r"|\bno (?:results|findings|details|information|specifics) (?:is|are|was|were) "
+    r"(?:given|provided|stated|reported|mentioned|described|available)\b"
+    r"|\b(?:not|isn't|aren't) (?:clear|available) (?:from|in) (?:the|this) "
+    r"(?:abstract|text|excerpt|summary|description|information)\b",
+    re.IGNORECASE)
+
+
+def leaks_pipeline(text: str) -> bool:
+    """True when a summary talks about its input or its limits, not the paper."""
+    return bool(_PIPELINE_LEAK.search(text or ""))
 
 
 def explain_model() -> str:
@@ -846,9 +896,12 @@ async def explain_paper(title: str, abstract: str, arxiv_id: str | None = None) 
     text = _trim_to_sentence(result.text) if result.truncated else result.text
     # The model's own refusal path. Honoured rather than second-guessed: a
     # summary of a mutilated abstract is worse than no summary.
-    if not text or text.upper().startswith("INSUFFICIENT"):
+    # A reply that talks about the abstract instead of the paper is the same
+    # refusal in other words, and must never reach a reader.
+    if not text or text.upper().startswith("INSUFFICIENT") or leaks_pipeline(text):
         _count("explain", "declined")
         return None
+    text = " ".join(text.split())   # one line per sentence would render as one run anyway
     _count("explain", "trimmed" if result.truncated else "written")
     return text
 

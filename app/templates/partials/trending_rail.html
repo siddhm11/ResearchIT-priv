@@ -1,0 +1,26 @@
+{#
+  The Trending pages' rail (doc 06, 2026-12-04): the same frame as the feed,
+  with one wide column beside it. Expects `current` ("week", "lasting", "day"
+  or "reports"); shows the topic chips when the page passes `chips`.
+  The rail names the section in a <p>: each page keeps its own single <h1>.
+#}
+{% set week_on = feature_visible("TRENDING_PAGE", request) %}
+{% set lasting_on = feature_visible("HN_LASTING", request) %}
+<header class="rail-head">
+  <p class="rail-title">Trending</p>
+  <span class="rail-date">From Hugging Face Daily Papers and Hacker News</span>
+</header>
+<nav class="rail-sec trend-nav" aria-label="Trending pages">
+  {% if week_on %}<a href="/trending" class="trend-nav-a"{% if current == "week" %} aria-current="page"{% endif %}>This week</a>{% endif %}
+  {% if lasting_on %}<a href="/trending/lasting" class="trend-nav-a"{% if current == "lasting" %} aria-current="page"{% endif %}>Lasting</a>{% endif %}
+  <a href="/day" class="trend-nav-a"{% if current == "day" %} aria-current="page"{% endif %}>Day by day</a>
+  <a href="/trending/reports" class="trend-nav-a"{% if current == "reports" %} aria-current="page"{% endif %}>Monthly reports</a>
+</nav>
+{% if chips %}
+<div class="rail-sec">
+  <h2>Topics and your areas</h2>
+  <nav class="topic-chips" aria-label="Topics and your areas">
+    {% for c in chips %}<a class="tchip tchip--{{ c.kind }}" href="{{ c.href }}">{{ c.text }}{% if c.kind == "up" %} <span aria-label="rising">↑</span>{% elif c.kind == "down" %} <span aria-label="cooling">↓</span>{% endif %}</a>{% endfor %}
+  </nav>
+</div>
+{% endif %}

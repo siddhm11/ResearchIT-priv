@@ -52,3 +52,27 @@ def test_desktop_share_falls_back_to_copying():
     share = APP_JS[APP_JS.index("closest('[data-share]')"):]
     share = share[:share.index("closest('[data-copy]')")]
     assert "pointer: coarse" in share and "copyLink()" in share
+
+
+def test_remove_on_a_paper_page_brings_save_back():
+    # The paper page's Save/Pass row has no card around it; Remove found no
+    # card and did nothing. It now asks for the row in its unsaved state.
+    from fastapi.testclient import TestClient
+    from app import user_state as us
+    from app.main import app
+    uid = "paper-page-remove"
+    with TestClient(app) as c:
+        c.cookies.set("arxiv_user_id", uid)
+        c.post("/api/papers/2401.00009/save", data={"source": "paper"})
+        r = c.post("/api/papers/2401.00009/unsave", data={"source": "paper", "rerender": "1"})
+        assert r.status_code == 200 and "btn-save" in r.text and "Saved" not in r.text
+        # A card's Remove still gets an empty body (the card is hidden instead).
+        c.post("/api/papers/2401.00009/save", data={"source": "paper"})
+        assert c.post("/api/papers/2401.00009/unsave", data={"source": "saved"}).text == ""
+    assert "2401.00009" not in us.get_user_state(uid).positive_list
+
+
+def test_page_buttons_without_a_card_still_act():
+    dismiss = APP_JS[APP_JS.index("function dismissPaper"):]
+    dismiss = dismiss[:dismiss.index("function actOnPage")]
+    assert "if (!card) return;" not in dismiss and "actOnPage(btn, id)" in dismiss

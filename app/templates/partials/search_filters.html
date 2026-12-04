@@ -1,0 +1,24 @@
+{# Sort, Published and Area for the search on the page. Rendered in the rail by
+   search.html, and out of band by each search answer (search_results.html). #}
+  {# Sort, year and area rearrange or narrow the search's top 50; no new search runs (audit F18). #}
+  {# The query comes from the search box (hx-include), so it is written once on the page. #}
+  {# Each choice says how many of the 50 it keeps, given the other menu's choice. #}
+  <form class="search-filters" hx-get="/search" hx-target="#search-results" hx-push-url="true"
+        hx-trigger="change" hx-include="#search-q" hx-indicator="#search-loading"
+        aria-label="Sort and narrow these results">
+    <label><span class="sf-l">Sort</span>
+      <select name="sort">
+        {% for key, label in sorts.items() %}<option value="{{ '' if key == 'relevance' else key }}"{% if sort == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label><span class="sf-l">Published</span>
+      <select name="since">
+        {% for value, label, n in options.published %}<option value="{{ value }}"{% if since == value %} selected{% endif %}{% if n == 0 and since != value %} disabled{% endif %}>{{ label }} · {{ n }}</option>{% endfor %}
+      </select>
+    </label>
+    <label><span class="sf-l">Area</span>
+      <select name="area">
+        {% for value, label, n in options.areas %}<option value="{{ value }}"{% if area == value %} selected{% endif %}>{{ label }} · {{ n }}</option>{% endfor %}
+      </select>
+    </label>
+  </form>

@@ -12,7 +12,9 @@
 #}
 {% block title %}Which AI research topics are rising? Hugging Face Daily Papers trends — ResearchIT{% endblock %}
 {% block content %}
-<div class="wrap wrap--trend trending-page">
+<div class="wrap wrap--wide fx trend-frame">
+  <aside class="rail" aria-label="Trending">{% set current = "week" %}{% include "partials/trending_rail.html" %}</aside>
+  <section class="fx-main trending-page">
   <header class="issue">
     <div class="issue-kicker">Hugging Face Daily Papers</div>
     <h1 class="issue-title">Rising and cooling AI research topics</h1>
@@ -30,13 +32,7 @@
     {% endif %}
   </header>
 
-  {% if lasting_visible %}{% set current = "week" %}{% include "partials/trending_views.html" %}{% endif %}
 
-  {% if chips %}
-  <nav class="topic-chips" aria-label="Topics and your areas">
-    {% for c in chips %}<a class="tchip tchip--{{ c.kind }}" href="{{ c.href }}">{{ c.text }}{% if c.kind == "up" %} <span aria-label="rising">↑</span>{% elif c.kind == "down" %} <span aria-label="cooling">↓</span>{% endif %}</a>{% endfor %}
-  </nav>
-  {% endif %}
 
   {% if for_you %}
   <section class="shelf" aria-labelledby="tp-for-you">
@@ -142,5 +138,6 @@
   </details>
   {% endif %}
   <p class="small muted report-links">Past months, final once each month ends: <a href="/trending/reports">monthly trend reports</a> with the data as CSV.</p>
+  </section>
 </div>
 {% endblock %}
