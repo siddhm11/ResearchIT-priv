@@ -92,8 +92,9 @@ async def lifespan(app: FastAPI):
         print("[main] sidecar page-cache warm-up started")
     from app import discovery_svc
     discovery_svc.start_prewarm()
-    from app import ai_usage, analytics, figure_prewarm, hn_svc, keep_warm, trending_shelf, trending_topics
+    from app import ai_usage, analytics, figure_prewarm, figure_store, hn_svc, keep_warm, trending_shelf, trending_topics
     await keep_warm.start()
+    await figure_store.start()
     await figure_prewarm.start()
     await trending_shelf.start()
     await trending_topics.start()
@@ -108,14 +109,14 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
-        from app import abstract_svc, figure_prewarm, hn_svc, keep_warm, paper_source_svc, trending_shelf, trending_topics
+        from app import abstract_svc, figure_prewarm, figure_store, hn_svc, keep_warm, paper_source_svc, trending_shelf, trending_topics
         from app import llm_router
         # Each stop is guarded on its own: one raising used to skip every stop
         # after it and the Turso flush below, losing the last minute of saves
         # (audit F8). The flush stays last so it carries what these write.
         for name, stop in (
             ("keep_warm", keep_warm.stop),
-            ("figure_prewarm", figure_prewarm.stop), ("trending_shelf", trending_shelf.stop),
+            ("figure_prewarm", figure_prewarm.stop), ("figure_store", figure_store.stop), ("trending_shelf", trending_shelf.stop),
             ("trending_topics", trending_topics.stop), ("hn_svc", hn_svc.stop),
             ("ai_usage", ai_usage.stop), ("analytics", analytics.stop), ("ops_digest", ops_digest.stop),
             ("plain_prewarm", plain_prewarm.stop), ("indexnow", indexnow.stop),
