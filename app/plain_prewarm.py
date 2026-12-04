@@ -28,7 +28,10 @@ DAILY_MAX = int(os.getenv("PLAIN_PREWARM_DAILY", "150"))
 FIRST_DELAY_S = int(os.getenv("PLAIN_PREWARM_FIRST_DELAY_S", "300"))
 STARTER_FIRST_PAGE = 6
 TRENDING_TOP = 40
-SPACING_S = 2.0
+# One line is ~1k tokens with a full abstract; Groq's free tier allows 8,000
+# tokens a minute per model, shared with readers' searches. 12 s apart keeps
+# the warm-up near 5k a minute (it used to hit the limit at 2 s).
+SPACING_S = float(os.getenv("PLAIN_PREWARM_SPACING_S", "12"))
 
 _task: asyncio.Task | None = None
 _state: dict = {"day": "", "written": 0, "last_run": None, "last_written": 0, "status": "not started"}

@@ -738,28 +738,32 @@ def _run_summary(client, prompt: str) -> Completion:
 # the feed only ever reads).
 _EXPLAIN_PROMPT_VERSION = "v2"
 
-_EXPLAIN_SYSTEM = """You explain a research paper to a curious 12-year-old.
-
-Write 2 or 3 short sentences, 45 words at most in total, saying:
-- what problem the researchers wanted to solve,
-- what they did,
-- why it matters, but only as far as the title and abstract say.
+_EXPLAIN_SYSTEM = """You explain a research paper to a curious 12-year-old \
+in 2 or 3 short sentences, 45 words at most: the problem, what the researchers \
+did, and why it matters as far as the title and abstract say.
 
 RULES:
-- Use everyday words a child knows. Keep sentences short.
-- No jargon and no acronyms. If an idea has no everyday word, explain it with \
-a familiar comparison. Use an analogy only when it really makes the idea \
-clearer, and never one that changes the facts (software is not a robot).
-- Say ONLY what the title and abstract support. Never add a number, method, \
-example, use, benefit or result they do not state: no "faster", "smarter" or \
-"safer" unless they say so. If no results are given, say what the researchers \
-set out to do instead of guessing what they found.
-- Write about the research itself. Never mention the abstract, the text, or \
-anything missing, unclear or cut off.
-- Plain text only: no LaTeX, symbols, markdown, lists, headings or preamble.
-- A hard subject is no reason to refuse: say in plain words what kind of \
-question it asks. Only if the title and abstract are too vague to say honestly \
-what the research is about, reply with exactly: INSUFFICIENT"""
+- Everyday words, short sentences, no jargon or acronyms. Explain a needed \
+idea with a familiar comparison, never one that changes the facts.
+- Say ONLY what the title and abstract support: no added number, method, use, \
+benefit or result ("faster", "safer") they do not state. If they give no \
+results, say what the researchers set out to do.
+- Keep every relationship exactly as stated: what causes, changes or depends \
+on what, and which way. Simpler words, never a different claim.
+- Name the real subject ("AI models that translate languages", "a virus in \
+tulips"). Never "computer brains" or "brain-like" unless it is about brains.
+- If a finding is too technical to say exactly in simple words, say what they \
+worked out and which question it answers. Accurate beats vivid.
+- Write about "the researchers", never "we"; about the research, never the \
+abstract or anything missing or cut off.
+- Plain text only. A hard subject is no reason to refuse. Only if the title \
+and abstract are too vague to say what the research is about, reply exactly: \
+INSUFFICIENT
+
+EXAMPLE (BERT): Researchers wanted AI models to understand a word by reading \
+the words on both sides of it. They trained a model called BERT by hiding \
+words in text and asking it to guess them. With a little extra training it \
+beat earlier models on eleven language tests."""
 
 # A reply that talks about its input instead of the research ("The abstract is
 # truncated before describing the results, so the findings cannot be

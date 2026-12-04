@@ -59,8 +59,14 @@ def test_prompt_asks_for_a_short_summary_a_child_can_follow():
     assert "12-year-old" in p
     assert "2 or 3 short sentences" in p and "45 words" in p
     assert "ONLY what the title and abstract support" in p
-    assert "Never mention the abstract" in p
-    assert p.rstrip().endswith("reply with exactly: INSUFFICIENT")
+    flat = " ".join(p.split())
+    assert "never the abstract or anything missing or cut off" in flat
+    # Tightened 2026-12-04: a hand check found a flipped cause and effect and
+    # "computer brains"; the prompt now pins relationships and the real subject.
+    assert "Keep every relationship exactly as stated" in p
+    assert 'Never "computer brains"' in p
+    assert "reply exactly: INSUFFICIENT" in flat
+    assert len(p) < 1800                     # ~380 tokens: every summary pays for it
     assert "exactly three sentences" not in p          # the v1 shape
 
 
@@ -198,3 +204,10 @@ async def test_feed_cards_show_no_v1_summary(monkeypatch, clean_explanations):
     monkeypatch.setattr(groq_svc, "_EXPLAIN_PROMPT_VERSION", "v2")
     (card,) = await card_data.enrich([PAPER])
     assert card["card_plain"] is None
+
+
+def test_the_warm_up_stays_under_groqs_per_minute_limit():
+    # ~1k tokens a line against 8,000 tokens a minute shared with searches:
+    # 2 s apart, a rewrite of every cached line would trip the limit.
+    from app import plain_prewarm
+    assert plain_prewarm.SPACING_S >= 10
