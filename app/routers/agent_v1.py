@@ -38,7 +38,7 @@ async def index():
         "endpoints": {
             "search": base + "/v1/search?q=...&limit=10&since_year=&category=",
             "fetch": base + "/v1/papers/{arxiv_id}",
-            "similar_papers": base + "/v1/papers/{arxiv_id}/similar?limit=10",
+            "similar_papers": base + "/v1/papers/{arxiv_id}/similar?limit=10&since_year=&before_year=",
             "topic_trends": base + "/v1/topics  and  /v1/topics/{topic}",
             "hn_lasting": base + "/v1/hn/lasting?limit=20&field=",
             "reading_list": base + "/v1/lists  and  /v1/lists/{slug}?include_recent=false",
@@ -58,8 +58,11 @@ async def search(request: Request, q: str = Query("", description="What to look 
 
 
 @router.get("/papers/{arxiv_id:path}/similar", summary="Papers closest in meaning to one paper")
-async def similar(request: Request, arxiv_id: str, limit: int = Query(10, ge=1, le=25)):
-    return await _answer(request, "similar_papers", agent_api.similar_papers, arxiv_id, limit=limit)
+async def similar(request: Request, arxiv_id: str, limit: int = Query(10, ge=1, le=25),
+                  since_year: int | None = None,
+                  before_year: int | None = Query(None, description="Older work only: first posted before")):
+    return await _answer(request, "similar_papers", agent_api.similar_papers, arxiv_id, limit=limit,
+                         since_year=since_year, before_year=before_year)
 
 
 @router.get("/papers/{arxiv_id:path}", summary="One paper: full abstract, authors, dates, links")

@@ -264,6 +264,10 @@ async def _fetch_metadata_batch_uncached(arxiv_ids: list[str]) -> dict[str, dict
     return output
 
 
+# Names kept per paper before "et al." (_to_paper_dict).
+MAX_AUTHORS = 30
+
+
 def _to_paper_dict(row: dict) -> dict | None:
     """
     Convert a Turso row into the paper dict format expected by templates.
@@ -292,7 +296,11 @@ def _to_paper_dict(row: dict) -> dict | None:
         # to split on — and where it did split, it split inside names
         # ("Smith, J."). Prefer ';' whenever the row uses it.
         sep = ";" if ";" in authors_raw else ","
-        author_list = [a.strip() for a in authors_raw.split(sep) if a.strip()][:5]
+        # Up to MAX_AUTHORS names, then "et al.": a paper page joins this whole
+        # list, and it used to stop at five with no sign that more existed
+        # ("Attention Is All You Need" has eight).
+        names = [a.strip() for a in authors_raw.split(sep) if a.strip()]
+        author_list = names[:MAX_AUTHORS] + (["et al."] if len(names) > MAX_AUTHORS else [])
         authors_json = json.dumps(author_list)
 
     # `category` is the primary arXiv code ("cs.CL"), taken as the first entry

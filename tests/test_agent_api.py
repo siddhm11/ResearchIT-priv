@@ -190,3 +190,56 @@ def test_the_registry_entry_points_at_this_server():
     entry = json.load(open("server.json"))
     assert entry["name"] == "io.github.siddhm11/researchit" and len(entry["description"]) <= 100
     assert entry["remotes"] == [{"type": "streamable-http", "url": f"{config.PUBLIC_URL}/mcp"}]
+
+
+# ── Fixes from the first review through Claude (6 Dec) ───────────────────────
+
+async def test_published_is_the_first_version_month_and_updated_the_revision(world, monkeypatch):
+    rev = {"arxiv_id": "1706.03762", "title": "Attention Is All You Need", "abstract": "x",
+           "authors": json.dumps(["A"]), "category": "cs.CL", "arxiv_categories": "cs.CL cs.LG",
+           "published": "2023-08-03", "year": 2017}
+
+    async def fetch(ids):
+        return {i: rev for i in ids if i == "1706.03762"}
+    monkeypatch.setattr(turso_svc, "fetch_metadata_batch", fetch)
+    async with client() as c:
+        p = (await c.get("/v1/papers/1706.03762")).json()
+        recent = await c.get("/v1/search", params={"q": "attention", "since_year": 2020})
+    assert p["metadata"]["published"] == "2017-06" and p["metadata"]["updated"] == "2023-08-03"
+    assert p["metadata"]["categories"] == ["cs.CL", "cs.LG"]          # Turso's string, not an empty list
+    assert recent.json()["results"] == []                              # a 2023 revision is not a 2023 paper
+
+
+def test_stored_author_lists_keep_thirty_names_then_say_et_al():
+    names = "; ".join(f"Author {i}" for i in range(40))
+    eight = "; ".join(f"Author {i}" for i in range(8))
+    many = json.loads(turso_svc._to_paper_dict({"arxiv_id": "1", "authors": names})["authors"])
+    few = json.loads(turso_svc._to_paper_dict({"arxiv_id": "2", "authors": eight})["authors"])
+    assert len(many) == 31 and many[-1] == "et al." and len(few) == 8
+
+
+async def test_similar_papers_can_ask_for_older_work(world, monkeypatch):
+    monkeypatch.setattr(qdrant_svc, "get_paper_vectors",
+                        AsyncMock(return_value={"2005.11401": np.ones(4, dtype=np.float32)}))
+    search = AsyncMock(return_value=["1810.04805", "1706.03762"])
+    monkeypatch.setattr(qdrant_svc, "search_by_vector", search)
+    async with client() as c:
+        r = await c.get("/v1/papers/2005.11401/similar", params={"limit": 5, "before_year": 2018})
+        bad = await c.get("/v1/papers/2005.11401/similar", params={"before_year": 1800})
+    assert [x["id"] for x in r.json()["results"]] == ["1706.03762"]
+    assert search.await_args.kwargs["limit"] == agent_api.SIMILAR_POOL and "note" in r.json()
+    assert bad.status_code == 422
+
+
+async def test_hn_fields_have_names_and_a_short_key_never_matches_inside_one(world, monkeypatch):
+    from app import hn_svc
+    cards = [{"arxiv_id": "1002.2284", "title": "Markets", "field": "bio", "rank": 1},
+             {"arxiv_id": "0704.0646", "title": "Universe", "field": "physics", "rank": 2}]
+    monkeypatch.setenv("HN_LASTING", "on")
+    monkeypatch.setattr(hn_svc, "lasting_cards", lambda: [dict(c) for c in cards])
+    async with client() as c:
+        all_ = (await c.get("/v1/hn/lasting")).json()
+        econ = (await c.get("/v1/hn/lasting", params={"field": "economics"})).json()
+        cs = (await c.get("/v1/hn/lasting", params={"field": "cs"})).json()
+    assert all_["results"][0]["field"] == "Biology, economics & statistics"
+    assert [r["id"] for r in econ["results"]] == ["1002.2284"] and cs["results"] == []

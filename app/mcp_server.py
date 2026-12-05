@@ -100,7 +100,8 @@ async def search(
     """Find research papers on arXiv for a topic or question, best match first.
 
     Searches about 2 million arXiv papers by meaning and keywords. Each result has
-    an id, title, url, authors, date and a short snippet. Use `fetch` with an id for
+    an id, title, url, authors, `published` (the month the paper first appeared
+    on arXiv, YYYY-MM) and a short snippet. Use `fetch` with an id for
     the full abstract; use `similar_papers` when you already have a good paper.
     `match` is "weak" when nothing is a close match.
     Example: search(query="retrieval augmented generation evaluation", since_year=2024)
@@ -114,7 +115,8 @@ async def fetch(
     ctx: Context,
     id: Annotated[str, Field(description="arXiv id (1706.03762, hep-th/9711200) or an arxiv.org link")],
 ) -> dict[str, Any]:
-    """One paper's full record: title, full abstract as `text`, authors, dates,
+    """One paper's full record: title, full abstract as `text`, authors, dates
+    (`published` = first arXiv version, YYYY-MM; `updated` = latest revision),
     categories, citation count, arXiv and PDF links, and how much Hacker News
     discussed it when it did.
     Example: fetch(id="1706.03762")
@@ -127,12 +129,17 @@ async def similar_papers(
     ctx: Context,
     id: Annotated[str, Field(description="arXiv id of the paper to start from")],
     limit: Annotated[int, Field(ge=1, le=25)] = 10,
+    since_year: Annotated[int | None, Field(description="Only papers first posted this year or later")] = None,
+    before_year: Annotated[int | None, Field(description="Only papers first posted before this year: "
+                                                         "use it to find foundational, older work")] = None,
 ) -> dict[str, Any]:
     """Papers closest in meaning to one paper (by its embedding, not its citations).
-    Good for related work and for "more like this".
-    Example: similar_papers(id="2005.11401", limit=10)
+    Good for related work and for "more like this". In busy fields the closest
+    papers are mostly recent ones; pass before_year to reach the older classics.
+    Example: similar_papers(id="2005.11401", limit=10, before_year=2022)
     """
-    return await _run(ctx, "similar_papers", agent_api.similar_papers, id, limit=limit)
+    return await _run(ctx, "similar_papers", agent_api.similar_papers, id, limit=limit,
+                      since_year=since_year, before_year=before_year)
 
 
 @mcp.tool(title="Research topic trends", annotations=READ_ONLY)
@@ -153,7 +160,9 @@ async def topic_trends(
 async def hn_lasting(
     ctx: Context,
     limit: Annotated[int, Field(ge=1, le=50)] = 20,
-    field: Annotated[str | None, Field(description="Narrow to a field, e.g. 'Machine learning'")] = None,
+    field: Annotated[str | None, Field(description="Narrow to one field: 'AI & ML', 'Computer science', "
+                                                   "'Mathematics', 'Physics' or 'Biology, economics & "
+                                                   "statistics'")] = None,
 ) -> dict[str, Any]:
     """arXiv papers people on Hacker News kept linking to across years: a signal
     of lasting practical interest, not of quality. Most lasting first.
