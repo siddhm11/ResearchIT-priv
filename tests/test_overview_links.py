@@ -114,7 +114,10 @@ def _meta(monkeypatch):
 
 def test_the_overview_route_links_titles(client, monkeypatch):
     import app.groq_svc as groq
+    from app import search_cache
     _meta(monkeypatch)
+    # An overview is written only for a search this server ran (doc 06, 2026-12-05).
+    search_cache.put("bert", [{"arxiv_id": "2412.13663"}, {"arxiv_id": "1810.04805"}], {"retrieval_mode": "hybrid"})
 
     async def summary(query, papers):
         return _escaped("**BERT** set the pattern; ModernBERT extends it.")

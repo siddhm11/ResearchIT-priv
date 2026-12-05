@@ -16,7 +16,7 @@ import re
 import uuid
 from fastapi import APIRouter, Request, Cookie
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from app import (analytics, arxiv_svc, card_data, config, db, features, figure_prewarm, runtime_stats,
+from app import (analytics, arxiv_svc, bots, card_data, config, db, features, figure_prewarm, runtime_stats,
                  search_cache, turso_svc, user_state as us, hybrid_search_svc)
 from app.config import COOKIE_NAME, COOKIE_MAX_AGE, ARXIV_MAX_RESULTS
 from app.templates_env import templates
@@ -204,9 +204,19 @@ async def search(
     # A full page load of a search not in memory sends the page at once and
     # fetches the results into it: the reader sees the box, the query and the
     # progress line in under a second instead of a blank tab for ~4 s (UI
-    # review, 2026-11-24). The fetch is this same route over htmx. A crawler,
-    # which runs no script, never starts the models.
-    if (q.strip() and search_shell_on() and not request.headers.get("HX-Request")
+    # review, 2026-11-24). The fetch is this same route over htmx.
+    #
+    # A crawler, script or answer engine leaves no trace and never starts a
+    # model (CLAUDE.md §3.11; doc 06, 2026-12-05). It gets a search a person
+    # ran in the last few minutes, from memory; otherwise the same page shell
+    # a person's browser gets first, and an empty answer to the shell's fetch.
+    # No cookie, no reader state, no log row, no figure warm-up, no overview.
+    bot = bots.is_bot(request)
+    bot_miss = bot and bool(q.strip()) and search_cache.get(q) is None
+    if bot_miss and request.headers.get("HX-Request") and not request.headers.get("HX-History-Restore-Request"):
+        runtime_stats.count("search_bot_skipped")
+        return HTMLResponse("")
+    if (q.strip() and (search_shell_on() or bot_miss) and (not request.headers.get("HX-Request") or bot_miss)
             and search_cache.get(q) is None):
         runtime_stats.count("search_shell")
         return templates.TemplateResponse(request, "search.html", {
@@ -274,16 +284,20 @@ async def search(
     # Phase 6.5 B1: one query_id per search request for per-feed CTR. A reader
     # coming back to the same cached results keeps the query_id they were shown
     # under, and the visit is not logged or counted as another search.
-    repeat_qid = search_cache.repeat_query_id(user_id, q, cached)
-    request.state.repeat_search = repeat_qid is not None
-    user_id = user_id or str(uuid.uuid4())
-    query_id = repeat_qid or str(uuid.uuid4())
-    search_cache.remember(user_id, q, cached, query_id)
+    if bot:
+        user_id, repeat_qid, query_id = None, None, ""
+        request.state.repeat_search = False
+    else:
+        repeat_qid = search_cache.repeat_query_id(user_id, q, cached)
+        request.state.repeat_search = repeat_qid is not None
+        user_id = user_id or str(uuid.uuid4())
+        query_id = repeat_qid or str(uuid.uuid4())
+        search_cache.remember(user_id, q, cached, query_id)
     # Labels come from the durable decision log, not the hot deques: those keep
     # only the newest 20 saves / 50 dismissals for retrieval, so an older saved
     # paper rendered with a live Save button and invited a duplicate save.
-    state = await us.ensure_loaded(user_id)
-    feedback = await db.get_current_feedback(user_id)
+    state = us.UserState() if bot else await us.ensure_loaded(user_id)
+    feedback = [] if bot else await db.get_current_feedback(user_id)
     saved_ids = {r["paper_id"] for r in feedback if r["event_type"] == "save"}
     dismissed_ids = {r["paper_id"] for r in feedback if r["event_type"] == "not_interested"}
 
@@ -333,8 +347,9 @@ async def search(
     # and the top few queued so the warm-up reads them for next time.
     if features.visible("SEARCH_FIGURES", request):
         papers = await card_data.enrich(papers, request)
-    figure_prewarm.enqueue([p["arxiv_id"] for p in papers[:figure_prewarm.SEARCH_TOP] if p.get("arxiv_id")])
-    if q.strip() and repeat_qid is None and page == 1:
+    if not bot:
+        figure_prewarm.enqueue([p["arxiv_id"] for p in papers[:figure_prewarm.SEARCH_TOP] if p.get("arxiv_id")])
+    if q.strip() and repeat_qid is None and page == 1 and not bot:
         await analytics.log_search(q, query_id, len(papers), search_meta.get("retrieval_mode") or "hybrid",
                                    search_meta.get("rewritten_query"), search_meta.get("total_time_ms") or 0,
                                    # Our own nightly check is logged as the owner's, so
@@ -354,7 +369,7 @@ async def search(
               # The overview describes the search's own best matches; a narrowed
               # or re-sorted view would ask the model again for a list the reader
               # is only rearranging.
-              "show_overview": not narrowed and sort == "relevance",
+              "show_overview": not narrowed and sort == "relevance" and not bot,
               "weak_match": weak_match}
     if request.headers.get("HX-Request") and not request.headers.get("HX-History-Restore-Request"):
         resp = templates.TemplateResponse(
@@ -376,7 +391,8 @@ async def search(
             },
         )
 
-    resp.set_cookie(COOKIE_NAME, user_id, max_age=COOKIE_MAX_AGE, httponly=True)
+    if not bot:
+        resp.set_cookie(COOKIE_NAME, user_id, max_age=COOKIE_MAX_AGE, httponly=True)
     return resp
 
 
@@ -384,6 +400,15 @@ def _examples() -> tuple[str, ...]:
     """The front page's example searches, offered on an empty search page."""
     from app.routers.welcome import EXAMPLES
     return EXAMPLES
+
+
+def ran_here(q: str, arxiv_ids: list[str]) -> bool:
+    """True when these ids are among the results of a search for q held in memory."""
+    entry = search_cache.get(q)
+    if entry is None:
+        return False
+    shown = {p.get("arxiv_id") for p in entry.papers}
+    return all(aid in shown for aid in arxiv_ids[:5])
 
 
 @router.get("/api/search/summary", response_class=HTMLResponse)
@@ -397,9 +422,9 @@ async def search_summary(
     Generate an AI Overview for a given search query and set of arXiv IDs.
     Called asynchronously by HTMX after search results load.
     """
-    if not q or not ids:
+    if not q or not ids or bots.is_bot(request):
         return ""
-        
+
     arxiv_ids = [aid.strip() for aid in ids.split(",") if aid.strip()]
     if not arxiv_ids:
         return ""
@@ -430,6 +455,13 @@ async def search_summary(
     from app import ai_usage
     summary_html = await analytics.cached_overview(q, arxiv_ids)
     ai_usage.count("search_overview", "cache_hit" if summary_html else "cache_miss")
+    if not summary_html and not ran_here(q, arxiv_ids):
+        # A new overview is written only for a search this server just ran
+        # and showed: the page asks for it the moment the results load, while
+        # they are still in memory. Anything else (a script sending its own
+        # query and ids) would buy a Groq call per request (doc 06, 2026-12-05).
+        ai_usage.count("search_overview", "not_a_shown_search")
+        return ""
     if not summary_html:
         try:
             summary_html = await groq_svc.generate_search_summary(q, papers)
