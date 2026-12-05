@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.siddhm11/researchit",
+  "title": "ResearchIT",
+  "description": "Search ~2M arXiv papers by meaning, find similar papers, rising topics and reading lists. Free.",
+  "version": "1.0.0",
+  "websiteUrl": "https://siddhm11-researchit.hf.space/about",
+  "repository": {
+    "url": "https://github.com/siddhm11/ResearchIT-priv",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://siddhm11-researchit.hf.space/mcp"
+    }
+  ]
+}
