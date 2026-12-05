@@ -99,7 +99,11 @@ async def search(
 ) -> dict[str, Any]:
     """Find research papers on arXiv for a topic or question, best match first.
 
-    Searches about 2 million arXiv papers by meaning and keywords. Each result has
+    Searches about 2 million arXiv papers by meaning and keywords. Your query is
+    used as written (not rewritten), so use the field's own terms and be
+    specific: "scientific paper recommendation" finds work on recommending
+    research papers, where "paper recommendation" also matches recommender
+    systems in general. Each result has
     an id, title, url, authors, `published` (the month the paper first appeared
     on arXiv, YYYY-MM) and a short snippet. Use `fetch` with an id for
     the full abstract; use `similar_papers` when you already have a good paper.

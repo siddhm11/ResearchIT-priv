@@ -220,9 +220,9 @@ ResearchIT reads arXiv's metadata and abstracts (no PDFs). AI agents can use it 
 
 ## Agent tools
 
-- [search]({b}/v1/search?q=retrieval+augmented+generation): papers for a topic or question, best first
-- [fetch]({b}/v1/papers/1706.03762): one paper's full abstract, authors, dates and links
-- [similar_papers]({b}/v1/papers/1706.03762/similar): papers closest in meaning to one paper
+- [search]({b}/v1/search?q=retrieval+augmented+generation): papers for a topic or question, best first. Queries are used as written: use the field's own terms ("scientific paper recommendation", not "paper recommendation")
+- [fetch]({b}/v1/papers/1706.03762): one paper's full abstract, authors, dates (published = first arXiv version) and links
+- [similar_papers]({b}/v1/papers/1706.03762/similar): papers closest in meaning to one paper; add before_year for older, foundational work
 - [topic_trends]({b}/v1/topics): rising research topics, tested against chance
 - [hn_lasting]({b}/v1/hn/lasting): papers Hacker News kept linking to for years
 - [reading_list]({b}/v1/lists): curated reading lists with notes
