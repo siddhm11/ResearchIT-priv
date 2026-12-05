@@ -173,3 +173,20 @@ async def test_the_off_switch_and_json_404s(world, monkeypatch):
         monkeypatch.setenv("AGENT_API", "off")
         assert (await c.get("/v1")).status_code == 404
         assert (await c.get("/v1/search", params={"q": "attention"})).status_code == 404
+
+
+async def test_llms_txt_and_the_pages_describe_the_agent_api(world):
+    async with client(ua="Mozilla/5.0 (Macintosh) Safari/605.1.15") as c:
+        llms = await c.get("/llms.txt")
+        about = await c.get("/about")
+        privacy = await c.get("/privacy")
+    assert llms.status_code == 200 and llms.text.startswith("# ResearchIT\n\n> ")
+    assert f"{config.PUBLIC_URL}/mcp" in llms.text and "/v1/search?q=" in llms.text
+    assert f"{config.PUBLIC_URL}/mcp" in about.text and 'href="/llms.txt"' in about.text
+    assert "never the search text" in privacy.text
+
+
+def test_the_registry_entry_points_at_this_server():
+    entry = json.load(open("server.json"))
+    assert entry["name"] == "io.github.siddhm11/researchit" and len(entry["description"]) <= 100
+    assert entry["remotes"] == [{"type": "streamable-http", "url": f"{config.PUBLIC_URL}/mcp"}]

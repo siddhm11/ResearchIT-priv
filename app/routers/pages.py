@@ -45,6 +45,7 @@ async def about(request: Request):
     facts = _facts()
     return templates.TemplateResponse(request, "about.html", {
         "facts": facts, "space_url": SPACE_URL, "contact_url": config.CONTACT_URL,
+        "public_url": config.PUBLIC_URL,
         "og_title": "About ResearchIT",
         "og_description": (f"ResearchIT is a free reading feed and search engine for arXiv: {facts['corpus']} "
                            "papers, updated nightly, no sign-up. How it ranks papers and where its data comes from."),

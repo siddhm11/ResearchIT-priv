@@ -26,6 +26,16 @@ from app.routers import (admin, search, events, recommendations, saved, onboardi
 
 
 @asynccontextmanager
+async def _mcp_running():
+    mcp = globals().get("_mcp")
+    if mcp is None:
+        yield
+        return
+    async with mcp.running():
+        yield
+
+
+@asynccontextmanager
 async def lifespan(app: FastAPI):
     from app import compute_pool
     compute_pool.configure_gil()
@@ -107,7 +117,10 @@ async def lifespan(app: FastAPI):
     from app import indexnow
     await indexnow.start()
     try:
-        yield
+        # The MCP server's task group lives in the app's lifespan: a mounted
+        # app's own lifespan would never run (app/mcp_server.py).
+        async with _mcp_running():
+            yield
     finally:
         from app import abstract_svc, figure_prewarm, figure_store, hn_svc, keep_warm, paper_source_svc, trending_shelf, trending_topics
         from app import llm_router
@@ -300,6 +313,19 @@ try:
     app.include_router(_agent_v1.router)
 except Exception as _e:  # pragma: no cover - defensive
     print(f"[main] agent API unavailable ({_e})")
+# The MCP server (app/mcp_server.py): its one route added as an exact path,
+# never mounted (a mount redirects /mcp to an http:// /mcp/ behind the proxy).
+_mcp = None
+try:
+    from app import mcp_server as _mcp
+    # "/mcp/" answers too, rather than FastAPI redirecting it to an http://
+    # address behind the proxy, which MCP clients refuse to follow.
+    from starlette.routing import Route as _Route
+    for _path in ("/mcp", "/mcp/"):
+        app.router.routes.append(_Route(_path, endpoint=_mcp.Endpoint(), methods=["GET", "POST", "DELETE"]))
+except Exception as _e:  # pragma: no cover - defensive
+    _mcp = None
+    print(f"[main] MCP server unavailable ({_e})")
 app.include_router(pages.router)
 # researchit-space (3D map client) JSON API. Guarded the same way as the Turso
 # sync and BGE-M3 warmup above: this router is additive, and a fault inside it
