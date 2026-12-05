@@ -19,6 +19,7 @@ holds a field prefix), sortBy=relevance, sortOrder=descending.
 from __future__ import annotations
 
 import json
+import os
 import random
 import re
 import statistics
@@ -41,7 +42,9 @@ RIT_JSONL = OUT / "researchit.jsonl"
 PRESENCE_JSONL = OUT / "researchit_presence.jsonl"
 METRICS = OUT / "metrics.json"
 
-FLAG = Path("/Users/siddh/.claude/jobs/3ce9275d/tmp/capacity_done")
+# Optional: a file that must exist before the live site is queried (set while a
+# load test runs, so the two do not disturb each other).
+FLAG = Path(os.environ["RIT_WAIT_FLAG"]) if os.getenv("RIT_WAIT_FLAG") else None
 RIT_BASE = "https://siddhm11-researchit.hf.space"
 RIT_UA = "researchit-search-check/1 (quality compare)"
 ARXIV_UA = "researchit-eval/1 (search quality comparison)"
@@ -257,7 +260,7 @@ def run_arxiv() -> None:
 # ── ResearchIT ───────────────────────────────────────────────────────────────
 
 def _need_flag() -> None:
-    if not FLAG.exists():
+    if FLAG is not None and not FLAG.exists():
         sys.exit(f"[agent_eval] refusing: {FLAG} does not exist yet (capacity test running)")
 
 
