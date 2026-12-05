@@ -44,6 +44,9 @@
     <h2>Crawlers and AI assistants</h2>
     <p>Search engines and AI assistants that read these pages get the same pages as you. They get no cookie, and their visits are counted only as totals per crawler.</p>
 
+    <h2>The agent API</h2>
+    <p>Tools that call <code>/mcp</code> or <code>/v1</code> get no cookie and nothing is stored against them. We count calls per day by tool, result and client name (such as "claude" or "cursor"), never the search text. To enforce the limits, the calling address is held in memory for up to a day and never written down.</p>
+
     <h2>Removing your data</h2>
     <p>Un-save papers at any time from your library. To have everything stored against your identifier deleted, <a href="{{ contact_url }}" rel="noopener">contact us</a> with the private link to your library (Library → Devices), which proves it is yours.</p>
   </section>

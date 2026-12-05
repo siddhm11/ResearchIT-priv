@@ -65,6 +65,7 @@ async def search(
     limit: int = 10,
     use_rewrite: bool = True,
     return_meta: bool = False,
+    kind: str = "reader",
 ) -> list[str] | tuple[list[str], dict]:
     """
     Hybrid semantic search — returns a list of arxiv_ids ranked by
@@ -78,6 +79,10 @@ async def search(
         limit: Number of results to return.
         use_rewrite: Whether to attempt LLM query rewriting.
         return_meta: If True, returns a tuple of (arxiv_ids, metadata_dict).
+        kind: "reader", or "agent" for the agent API (app/agent_api.py): an
+            agent search is timed under its own name and leaves the
+            last-search clock alone, so readers' latency numbers and the
+            cold-model gap stay about readers.
 
     Returns:
         list of arxiv_id strings, sorted by final score descending.
@@ -96,7 +101,8 @@ async def search(
     # after a quiet spell, when the models may have left RAM, can be told apart.
     now = time.monotonic()
     search_meta["gap_s"] = None if _last_search_at is None else int(now - _last_search_at)
-    _last_search_at = now
+    if kind == "reader":
+        _last_search_at = now
 
 
     # ── Step 1: LLM rewrite — started now, collected after the first encode ──
@@ -428,7 +434,7 @@ async def search(
     shown = set(final_results)
     search_meta["more_ids"] = [a for a in pool_ids if a not in shown]
     search_meta["total_ms"] = int((time.perf_counter() - t_start) * 1000)
-    runtime_stats.record("search", search_meta)
+    runtime_stats.record("search" if kind == "reader" else f"{kind}_search", search_meta)
     return (final_results, search_meta) if return_meta else final_results
 
 

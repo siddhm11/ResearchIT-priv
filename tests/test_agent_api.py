@@ -1,0 +1,192 @@
+"""
+The agent API (app/agent_api.py, /v1; doc 06, 2026-12-05): read-only tools for
+AI agents. Never a Groq call, never a reader row or cookie, its own search
+cache, a gate that gives way to readers, budgets per client with hosted
+brokers sharing one. No network in tests.
+"""
+import json
+from unittest.mock import AsyncMock
+
+import aiosqlite
+import httpx
+import numpy as np
+import pytest
+
+from app import (agent_api, compute_pool, config, db, groq_svc, hybrid_search_svc, qdrant_svc,
+                 search_cache, turso_svc)
+from app import arxiv_svc
+from app.main import app
+
+IDS = ["1706.03762", "1810.04805", "2005.11401"]
+
+
+def client(ua="python-httpx/0.28 my-agent", headers=None):
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=("203.0.113.9", 1234)),
+                             base_url="http://test", headers={"user-agent": ua, **(headers or {})})
+
+
+@pytest.fixture(autouse=True)
+async def world(monkeypatch):
+    await db.init_db()
+    agent_api.reset()
+    search_cache.clear()
+    meta = {a: {"arxiv_id": a, "title": f"Paper {a}", "abstract": "An abstract‮ with a bidi mark. " * 30,
+                "authors": json.dumps([f"Author {i}" for i in range(9)]), "category": "cs.CL",
+                "categories": ["cs.CL", "cs.LG"], "published": f"20{a[:2]}-01-01", "citation_count": 7}
+            for a in IDS}
+
+    async def fetch(ids):
+        return {i: meta[i] for i in ids if i in meta}
+    monkeypatch.setattr(turso_svc, "fetch_metadata_batch", fetch)
+    monkeypatch.setattr(arxiv_svc, "fetch_metadata_batch", AsyncMock(side_effect=AssertionError("no arXiv")))
+    searched = AsyncMock(return_value=(IDS[:2], {"retrieval_mode": "hybrid", "ce_top": 0.8,
+                                                 "more_ids": [IDS[2]]}))
+    monkeypatch.setattr(hybrid_search_svc, "search", searched)
+    monkeypatch.setattr(groq_svc, "rewrite", AsyncMock(side_effect=AssertionError("no Groq")))
+    monkeypatch.setattr(groq_svc, "generate_search_summary", AsyncMock(side_effect=AssertionError("no Groq")))
+    yield searched
+    agent_api.reset()
+
+
+async def count(table):
+    async with aiosqlite.connect(config.DB_PATH) as conn:
+        return (await (await conn.execute(f"SELECT COUNT(*) FROM {table}")).fetchone())[0]
+
+
+async def test_search_runs_without_groq_and_leaves_no_reader_trace(world):
+    async with client() as c:
+        r = await c.get("/v1/search", params={"q": "attention models", "limit": 2})
+    body = r.json()
+    assert r.status_code == 200 and "set-cookie" not in r.headers
+    assert [x["id"] for x in body["results"]] == IDS[:2] and body["results"][0]["rank"] == 1
+    assert world.await_args.kwargs == {"limit": 25, "use_rewrite": False, "return_meta": True, "kind": "agent"}
+    first = body["results"][0]
+    assert first["url"].endswith("/p/1706.03762") and "qid" not in first["url"]
+    assert "‮" not in first["snippet"] and len(first["snippet"]) <= 301
+    assert first["authors"][-1] == "et al." and len(first["authors"]) == 7
+    # Never written into the readers' cache, never logged as a search.
+    assert search_cache.get("attention models") is None
+    for table in ("interactions", "search_log", "feed_exposures"):
+        assert await count(table) == 0
+
+
+async def test_a_repeat_search_comes_from_the_agent_cache(world):
+    async with client() as c:
+        await c.get("/v1/search", params={"q": "attention models"})
+        r = await c.get("/v1/search", params={"q": "Attention   Models"})
+    assert world.await_count == 1 and r.json()["source"] == "agent_cache"
+
+
+async def test_a_readers_cached_search_is_reused_for_free(world):
+    search_cache.put("bert", [{"arxiv_id": IDS[1]}], {"retrieval_mode": "hybrid", "more_ids": [IDS[0]]})
+    async with client() as c:
+        r = await c.get("/v1/search", params={"q": "bert"})
+    assert world.await_count == 0 and r.json()["source"] == "reader_cache"
+    assert [x["id"] for x in r.json()["results"]] == [IDS[1], IDS[0]]
+
+
+async def test_filters_narrow_the_kept_pool(world):
+    async with client() as c:
+        r = await c.get("/v1/search", params={"q": "attention", "since_year": 2019})
+        bad = await c.get("/v1/search", params={"q": "attention", "category": "cs LG!"})
+    assert [x["id"] for x in r.json()["results"]] == ["2005.11401"]
+    assert bad.status_code == 422 and "arXiv code" in bad.json()["message"]
+
+
+async def test_the_gate_gives_way_to_readers(world, monkeypatch):
+    monkeypatch.setattr(compute_pool, "pending", lambda: 1)
+    monkeypatch.setattr(agent_api, "GATE_WAIT_S", 0.3)
+    async with client() as c:
+        r = await c.get("/v1/search", params={"q": "something new"})
+    assert r.status_code == 503 and r.json()["error"] == "busy" and r.headers["retry-after"] == "10"
+    assert world.await_count == 0
+
+
+async def test_budgets_per_address_and_a_shared_one_for_brokers(world, monkeypatch):
+    monkeypatch.setattr(config, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(agent_api, "SEARCH_PER_MIN", 2)
+    monkeypatch.setattr(agent_api, "BROKER_SEARCH_PER_MIN", 3)
+    async with client() as c:
+        codes = [(await c.get("/v1/search", params={"q": f"q {i}"})).status_code for i in range(3)]
+        last = await c.get("/v1/search", params={"q": "q 9"})
+        other = await c.get("/v1/papers/1706.03762")             # other tools keep working
+    assert codes == [200, 200, 429] and int(last.headers["retry-after"]) > 0
+    assert other.status_code == 200
+    async with client(ua="Claude-User (claude-code/2.0; +https://support.anthropic.com/)") as c:
+        codes = [(await c.get("/v1/search", params={"q": f"b {i}"})).status_code for i in range(4)]
+    assert codes == [200, 200, 200, 429]
+
+
+def test_callers_are_keyed_by_broker_or_address():
+    assert agent_api.caller("160.79.105.4", "python-httpx", "mcp").key == "broker:claude"
+    assert agent_api.caller("1.2.3.4", "ChatGPT-User/1.0", "v1").key == "broker:chatgpt"
+    assert agent_api.caller("1.2.3.4", "x", "mcp", mcp_client="claude-ai").broker == "claude"
+    six = agent_api.caller("2001:db8::1:2:3:4", "curl/8", "v1")
+    assert six.key == "ip:2001:db8::" and six.client == "curl"
+    assert agent_api.client_name("Weird Client!! v2") == "weirdclientv2"
+
+
+async def test_fetch_gives_the_full_record_and_never_asks_arxiv(world):
+    async with client() as c:
+        r = await c.get("/v1/papers/https://arxiv.org/abs/1706.03762v7")
+        missing = await c.get("/v1/papers/2501.99999")
+        bad = await c.get("/v1/papers/not-an-id")
+    p = r.json()
+    assert r.status_code == 200 and p["id"] == "1706.03762" and len(p["text"]) > 300
+    assert p["metadata"]["arxiv_url"] == "https://arxiv.org/abs/1706.03762" and p["metadata"]["citations"] == 7
+    assert missing.status_code == 404 and "not in ResearchIT" in missing.json()["message"]
+    assert bad.status_code == 422
+
+
+async def test_similar_papers_by_the_papers_own_vector(world, monkeypatch):
+    vecs = AsyncMock(return_value={"1706.03762": np.ones(4, dtype=np.float32)})
+    monkeypatch.setattr(qdrant_svc, "get_paper_vectors", vecs)
+    monkeypatch.setattr(qdrant_svc, "search_by_vector", AsyncMock(return_value=["1706.03762", "2005.11401"]))
+    async with client() as c:
+        r = await c.get("/v1/papers/1706.03762/similar", params={"limit": 5})
+    assert [x["id"] for x in r.json()["results"]] == ["2005.11401"]
+    assert vecs.await_args.kwargs == {"remember": False}          # the feed's vector cache stays the feed's
+
+
+async def test_lists_and_an_unknown_list(world):
+    async with client() as c:
+        idx = await c.get("/v1/lists")
+        nope = await c.get("/v1/lists/no-such-list")
+    assert idx.status_code == 200 and isinstance(idx.json()["lists"], list)
+    assert nope.status_code == 404 and "Known:" in nope.json()["message"]
+
+
+async def test_switched_off_trends_say_so_rather_than_answer_empty(world, monkeypatch):
+    monkeypatch.setenv("TRENDING_PAGE", "off")
+    monkeypatch.setenv("HN_LASTING", "off")
+    async with client() as c:
+        t = await c.get("/v1/topics")
+        h = await c.get("/v1/hn/lasting")
+    assert t.status_code == 503 and t.json()["error"] == "unavailable"
+    assert h.status_code == 503
+
+
+async def test_the_off_switch_and_json_404s(world, monkeypatch):
+    async with client() as c:
+        assert (await c.get("/v1")).json()["endpoints"]["search"].endswith("category=")
+        assert (await c.get("/v1/nope")).json() == {"detail": "Not Found"}
+        monkeypatch.setenv("AGENT_API", "off")
+        assert (await c.get("/v1")).status_code == 404
+        assert (await c.get("/v1/search", params={"q": "attention"})).status_code == 404
+
+
+async def test_llms_txt_and_the_pages_describe_the_agent_api(world):
+    async with client(ua="Mozilla/5.0 (Macintosh) Safari/605.1.15") as c:
+        llms = await c.get("/llms.txt")
+        about = await c.get("/about")
+        privacy = await c.get("/privacy")
+    assert llms.status_code == 200 and llms.text.startswith("# ResearchIT\n\n> ")
+    assert f"{config.PUBLIC_URL}/mcp" in llms.text and "/v1/search?q=" in llms.text
+    assert f"{config.PUBLIC_URL}/mcp" in about.text and 'href="/llms.txt"' in about.text
+    assert "never the search text" in privacy.text
+
+
+def test_the_registry_entry_points_at_this_server():
+    entry = json.load(open("server.json"))
+    assert entry["name"] == "io.github.siddhm11/researchit" and len(entry["description"]) <= 100
+    assert entry["remotes"] == [{"type": "streamable-http", "url": f"{config.PUBLIC_URL}/mcp"}]

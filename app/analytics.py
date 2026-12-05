@@ -280,8 +280,8 @@ def observe(request, status: int, content_type: str) -> None:
             else:
                 ops_digest.count(f"bot:{cls}:{name}:{bots.page_type(path)}")
         return
-    if status >= 400:
-        return
+    if status >= 400 or path.startswith(("/v1", "/mcp")):
+        return                                   # agent calls are counted in app/agent_api.py
     if (request.method == "GET" and request.headers.get("HX-Request") != "true"
             and content_type.startswith("text/html")):
         engine = bots.ai_referral(request)

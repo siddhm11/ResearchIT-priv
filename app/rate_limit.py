@@ -84,6 +84,11 @@ LIMITS: dict[str, tuple[int, int]] = {
     "/l": (20, 60),
     "/api/library-link": (10, 60),
     "/api/space": (120, 60),
+    # The agent API: a flood guard only. Its real budgets live in
+    # app/agent_api.py, per tool and per client, because hosted clients
+    # (Claude.ai, ChatGPT) reach us from one shared address range.
+    "/v1": (600, 60),
+    "/mcp": (600, 60),
 }
 
 # Bound the memory. Each key holds at most `max requests` timestamps, so the
