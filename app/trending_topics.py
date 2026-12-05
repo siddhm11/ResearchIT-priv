@@ -264,10 +264,29 @@ def compute(rows: list[dict], vectors: dict, previous: list[dict] | None = None,
         topic["id"] = c.cluster_idx
         topic["medoid_paper_id"] = c.medoid_paper_id
         topic["_medoid"] = c.medoid_embedding
+    disambiguate(topics)
     assign_slugs(topics)
     topic_of = {r["arxiv_id"]: topics[t]["id"] for r, t in zip(rows, labels)}
     return {"topics": topics, "topic_of": topic_of, "papers": len(rows), "weeks": w,
             "first_week": first_monday.isoformat()}
+
+
+def disambiguate(topics: list[dict]) -> None:
+    """Two topics the namer called the same thing: the bigger keeps the name,
+    each other one adds its own most distinctive other phrase, "World Models
+    (video generation)". Seen live on 6 Dec: two "World Models" in one list.
+    A topic with no other phrase keeps the bare name (its slug still differs)."""
+    seen: set[str] = set()
+    for t in sorted(topics, key=lambda t: (-t["papers"], t.get("id", 0))):
+        name = t.get("name")
+        if not name:
+            continue
+        key = name.lower()
+        if key in seen:
+            extra = next((g for g in t.get("also") or [] if g.lower() not in key), None)
+            if extra:
+                t["name"] = f"{name} ({extra})"
+        seen.add(t["name"].lower())
 
 
 def slugify(name: str) -> str:

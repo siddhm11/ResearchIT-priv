@@ -266,7 +266,31 @@ def _authors(raw, n: int = 6) -> list[str]:
 
 
 def _date(p: dict) -> str:
+    """When the paper first appeared on arXiv, "YYYY-MM", read from its id.
+
+    The stored `published` is arXiv's last-revision date (update_date), so
+    "Attention Is All You Need" (1706.03762, v7 in 2023) read as 2023. The id
+    is the first-version stamp; the stored date is only a fallback for an id
+    that does not parse."""
+    from app.local_meta import pub_year_month
+    ym = pub_year_month(str(p.get("arxiv_id") or ""))
+    if ym:
+        return f"{ym[0]:04d}-{ym[1]:02d}"
     return str(p.get("published") or p.get("year") or "")[:10]
+
+
+def _year(p: dict) -> int | None:
+    y = _date(p)[:4]
+    return int(y) if y.isdigit() else None
+
+
+def _categories(p: dict) -> list[str]:
+    """Every arXiv code a paper sits in, primary first. Turso rows carry them as
+    one string under `arxiv_categories`; `categories` is never set there."""
+    raw = p.get("arxiv_categories") or p.get("categories") or []
+    cats = [c for c in re.split(r"[\s,]+", raw) if c] if isinstance(raw, str) else [str(c) for c in raw]
+    prim = str(p.get("category") or "")
+    return ([prim] if prim and prim not in cats else []) + cats
 
 
 def brief(p: dict, rank: int | None = None) -> dict:
@@ -353,11 +377,11 @@ async def _ranked_ids(query: str) -> tuple[list[str], dict, str]:
 
 def _matches(p: dict, since_year: int | None, category: str | None) -> bool:
     if since_year:
-        y = str(p.get("published") or p.get("year") or "")[:4]
-        if not y.isdigit() or int(y) < since_year:
+        y = _year(p)
+        if y is None or y < since_year:
             return False
     if category:
-        cats = [str(p.get("category") or "")] + [str(c) for c in (p.get("categories") or [])]
+        cats = _categories(p)
         if not any(c == category or c.startswith(category + ".") or c.split(".")[0] == category
                    for c in cats if c):
             return False
@@ -406,11 +430,9 @@ async def fetch(id: str) -> dict:
     if p is None:
         raise NotFound(f"{aid} is not in ResearchIT's arXiv index (about 2 million papers; "
                        "the newest may take a day to arrive).")
-    cats = p.get("categories") or []
-    if isinstance(cats, str):
-        cats = [c for c in re.split(r"[\s,]+", cats) if c]
+    cats = _categories(p)
     meta = {"authors": _authors(p.get("authors"), n=30), "published": _date(p),
-            "updated": str(p.get("updated") or "")[:10] or None,
+            "updated": str(p.get("published") or "")[:10] or None,
             "primary_category": p.get("category"), "categories": [clean(c, 40) for c in cats][:10],
             "citations": p.get("citation_count") if isinstance(p.get("citation_count"), int) else None,
             "arxiv_url": f"https://arxiv.org/abs/{aid}", "pdf_url": f"https://arxiv.org/pdf/{aid}"}
@@ -424,19 +446,49 @@ async def fetch(id: str) -> dict:
 
 # ── similar_papers ───────────────────────────────────────────────────────────
 
-async def similar_papers(id: str, limit: int = 10) -> dict:
-    """Papers closest in meaning to one paper, by its own embedding."""
+SIMILAR_POOL = 100
+
+
+def _year_arg(name: str, value) -> int | None:
+    if value is None:
+        return None
+    if not 1990 <= int(value) <= datetime.date.today().year:
+        raise BadInput(f"{name} must be a year between 1990 and this year.")
+    return int(value)
+
+
+async def similar_papers(id: str, limit: int = 10, since_year: int | None = None,
+                         before_year: int | None = None) -> dict:
+    """Papers closest in meaning to one paper, by its own embedding.
+
+    Plain nearest neighbours, no date weighting. A busy field's recent papers
+    crowd its classics out (for the RAG paper, 39 newer papers sit closer than
+    REALM), so `before_year` asks for older work: the neighbours are then
+    drawn from a deeper pool and filtered by first-version year."""
     from app import qdrant_svc
     aid = paper_id(id)
     limit = max(1, min(int(limit or 10), 25))
+    since_year, before_year = _year_arg("since_year", since_year), _year_arg("before_year", before_year)
+    narrowed = since_year is not None or before_year is not None
     vec = (await qdrant_svc.get_paper_vectors([aid], remember=False)).get(aid)
     if vec is None:                                              # numpy array: never `not vec`
         raise NotFound(f"No embedding for {aid}: it may be too new or outside the index. "
                        "Try search with its title instead.")
-    hits = await qdrant_svc.search_by_vector(query_vector=vec.tolist(), limit=limit + 1, exclude_ids={aid})
-    ids = [h for h in hits if h != aid][:limit]
+    want = SIMILAR_POOL if narrowed else limit + 1
+    hits = await qdrant_svc.search_by_vector(query_vector=vec.tolist(), limit=want, exclude_ids={aid})
+    ids = [h for h in hits if h != aid]
+    if narrowed:
+        def keep(i: str) -> bool:
+            y = _year({"arxiv_id": i})
+            return y is not None and (since_year is None or y >= since_year) \
+                and (before_year is None or y < before_year)
+        ids = [i for i in ids if keep(i)]
+    ids = ids[:limit]
     papers = await _meta(ids)
-    return {"id": aid, "results": [brief(papers[i], rank=n + 1) for n, i in enumerate(ids) if i in papers]}
+    out = {"id": aid, "results": [brief(papers[i], rank=n + 1) for n, i in enumerate(ids) if i in papers]}
+    if narrowed and len(out["results"]) < limit:
+        out["note"] = (f"Only {len(out['results'])} of the {SIMILAR_POOL} closest papers fall in those years.")
+    return out
 
 
 # ── topic_trends ─────────────────────────────────────────────────────────────
@@ -467,7 +519,8 @@ async def topic_trends(topic: str | None = None) -> dict:
     if not topic:
         return {"rising": [_topic_row(t) for t in tt.rising()[:15]],
                 "cooling": [t["name"] for t in tt.cooling()[:10]],
-                "steady": [t["name"] for t in tt.steady()[:15]],
+                "steady": [{"topic": t["name"], "slug": t.get("slug"), "also_called": list(t.get("also") or [])[:3]}
+                           for t in tt.steady()[:15]],
                 "basis": basis, "computed_at": cov.get("computed_at")}
     want = clean(topic, 100).lower()
     named = [t for t in tt.rising() + tt.cooling() + tt.steady()]
@@ -489,15 +542,20 @@ async def hn_lasting(limit: int = 20, field: str | None = None) -> dict:
     if not cards:
         raise Unavailable("The Hacker News list is still loading. Try again in a few minutes.", retry_after=300)
     limit = max(1, min(int(limit or 20), 50))
+    names = dict(hn_svc.FIELDS)                                 # "bio" -> "Biology, economics & statistics"
     if field:
         f = clean(field, 40).lower()
-        cards = [c for c in cards if f in str(c.get("field") or "").lower()]
+        # The key ("cs") exactly, or a word of the name ("economics"); a short
+        # key never matches inside a name ("cs" is in "physics").
+        cards = [c for c in cards if f == str(c.get("field") or "").lower()
+                 or (len(f) >= 4 and f in names.get(c.get("field"), "").lower())
+                 or f == names.get(c.get("field"), "").lower()]
     rows = [{"id": c["arxiv_id"], "title": clean(c.get("title"), 300), "url": paper_url(c["arxiv_id"]),
-             "rank": c.get("rank"), "field": c.get("field"),
+             "rank": c.get("rank"), "field": names.get(c.get("field"), c.get("field")),
              "hn_people": (c.get("hn") or {}).get("people"), "hn_threads": (c.get("hn") or {}).get("threads"),
              "hn_years": (c.get("hn") or {}).get("span"), "last_linked": c.get("last_label")}
             for c in cards[:limit]]
-    return {"results": rows, "fields": sorted({c.get("field") for c in hn_svc.lasting_cards() if c.get("field")}),
+    return {"results": rows, "fields": [label for _key, label in hn_svc.FIELDS],
             "basis": "Papers linked in Hacker News comments and posts, ranked by how many people "
                      "linked them across how many years. Linked, not endorsed."}
 

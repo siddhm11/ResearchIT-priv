@@ -159,9 +159,11 @@ def test_authors_still_split_on_comma_when_no_semicolon():
     assert json.loads(out["authors"]) == ["Ada Lovelace", "Alan Turing"]
 
 
-def test_authors_capped_at_five():
+def test_authors_kept_up_to_the_cap_then_et_al():
+    # Was five with no "et al.", so a paper page listed five of eight authors
+    # as if that were all of them (6 Dec).
     from app import turso_svc
     out = turso_svc._to_paper_dict(
         {"arxiv_id": "2601.0003", "title": "T",
          "authors": "; ".join(f"A{i}" for i in range(9)), "categories": "cs.LG"})
-    assert len(json.loads(out["authors"])) == 5
+    assert len(json.loads(out["authors"])) == 9
