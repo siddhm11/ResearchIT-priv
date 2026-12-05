@@ -50,7 +50,7 @@ async def index():
 
 
 @router.get("/search", summary="Papers for a topic or question, best first")
-async def search(request: Request, q: str = Query("", description="What to look for; keep acronyms as written"),
+async def search(request: Request, q: str = Query("", description="What to look for, in the field's own terms (used as written, not rewritten); keep acronyms as written"),
                  limit: int = Query(10, ge=1, le=25), since_year: int | None = None,
                  category: str | None = Query(None, description="arXiv code: cs, cs.LG, stat.ML, quant-ph")):
     return await _answer(request, "search", agent_api.search, q, limit=limit, since_year=since_year,

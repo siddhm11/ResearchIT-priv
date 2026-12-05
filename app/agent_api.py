@@ -62,7 +62,13 @@ def _env_int(name: str, default: int) -> int:
 
 SEARCH_PER_MIN = _env_int("AGENT_SEARCH_PER_MIN", 10)
 SEARCH_PER_DAY = _env_int("AGENT_SEARCH_PER_DAY", 500)
-BROKER_SEARCH_PER_MIN = _env_int("AGENT_BROKER_SEARCH_PER_MIN", 60)
+# Measured on the Space 6 Dec 2026: agent searches run one at a time behind
+# the gate, ~5.3 s each, so the server's ceiling is ~12 a minute whatever the
+# budgets say (three back-to-back streams got 12.1/min, the rest 503 Busy).
+# Saturated, readers' searches went 4.7 s -> 6.1 s median, p90 5.1 -> 7.7-9.1 s.
+# 20 a minute for a broker is above that ceiling: the gate, not the budget, is
+# what protects readers.
+BROKER_SEARCH_PER_MIN = _env_int("AGENT_BROKER_SEARCH_PER_MIN", 20)
 BROKER_SEARCH_PER_DAY = _env_int("AGENT_BROKER_SEARCH_PER_DAY", 5000)
 CALLS_PER_MIN = _env_int("AGENT_CALLS_PER_MIN", 120)          # every other tool
 BROKER_CALLS_PER_MIN = _env_int("AGENT_BROKER_CALLS_PER_MIN", 600)
@@ -446,7 +452,7 @@ async def fetch(id: str) -> dict:
 
 # ── similar_papers ───────────────────────────────────────────────────────────
 
-SIMILAR_POOL = 100
+SIMILAR_POOL = 200
 
 
 def _year_arg(name: str, value) -> int | None:
@@ -462,9 +468,10 @@ async def similar_papers(id: str, limit: int = 10, since_year: int | None = None
     """Papers closest in meaning to one paper, by its own embedding.
 
     Plain nearest neighbours, no date weighting. A busy field's recent papers
-    crowd its classics out (for the RAG paper, 39 newer papers sit closer than
-    REALM), so `before_year` asks for older work: the neighbours are then
-    drawn from a deeper pool and filtered by first-version year."""
+    crowd its classics out (for the RAG paper, the whole index's 500 nearest
+    held one pre-2022 paper), so with `since_year` / `before_year` the
+    neighbours come from the shards holding those years and
+    are filtered by first-version year (200 from each shard)."""
     from app import qdrant_svc
     aid = paper_id(id)
     limit = max(1, min(int(limit or 10), 25))
@@ -474,9 +481,15 @@ async def similar_papers(id: str, limit: int = 10, since_year: int | None = None
     if vec is None:                                              # numpy array: never `not vec`
         raise NotFound(f"No embedding for {aid}: it may be too new or outside the index. "
                        "Try search with its title instead.")
-    want = SIMILAR_POOL if narrowed else limit + 1
-    hits = await qdrant_svc.search_by_vector(query_vector=vec.tolist(), limit=want, exclude_ids={aid})
-    ids = [h for h in hits if h != aid]
+    if narrowed:
+        # Only the shards whose years fit, a deep pool from each, never cut to
+        # the whole index's top N: that top N is all recent papers in a busy field.
+        shards = qdrant_svc.shards_for_years(since_year, before_year)
+        found = await qdrant_svc.search_by_vector_in_shards(vec.tolist(), SIMILAR_POOL, shards, exclude_ids={aid})
+        ids = [h["arxiv_id"] for h in found if h["arxiv_id"] != aid]
+    else:
+        hits = await qdrant_svc.search_by_vector(query_vector=vec.tolist(), limit=limit + 1, exclude_ids={aid})
+        ids = [h for h in hits if h != aid]
     if narrowed:
         def keep(i: str) -> bool:
             y = _year({"arxiv_id": i})
@@ -487,7 +500,7 @@ async def similar_papers(id: str, limit: int = 10, since_year: int | None = None
     papers = await _meta(ids)
     out = {"id": aid, "results": [brief(papers[i], rank=n + 1) for n, i in enumerate(ids) if i in papers]}
     if narrowed and len(out["results"]) < limit:
-        out["note"] = (f"Only {len(out['results'])} of the {SIMILAR_POOL} closest papers fall in those years.")
+        out["note"] = f"Only {len(out['results'])} close papers fall in those years."
     return out
 
 

@@ -221,14 +221,40 @@ def test_stored_author_lists_keep_thirty_names_then_say_et_al():
 async def test_similar_papers_can_ask_for_older_work(world, monkeypatch):
     monkeypatch.setattr(qdrant_svc, "get_paper_vectors",
                         AsyncMock(return_value={"2005.11401": np.ones(4, dtype=np.float32)}))
-    search = AsyncMock(return_value=["1810.04805", "1706.03762"])
-    monkeypatch.setattr(qdrant_svc, "search_by_vector", search)
+    search = AsyncMock(return_value=[{"arxiv_id": "1810.04805", "score": 0.9},
+                                     {"arxiv_id": "1706.03762", "score": 0.8}])
+    monkeypatch.setattr(qdrant_svc, "search_by_vector_in_shards", search)
+    monkeypatch.setattr(qdrant_svc, "search_by_vector", AsyncMock(side_effect=AssertionError("whole index")))
     async with client() as c:
         r = await c.get("/v1/papers/2005.11401/similar", params={"limit": 5, "before_year": 2018})
         bad = await c.get("/v1/papers/2005.11401/similar", params={"before_year": 1800})
     assert [x["id"] for x in r.json()["results"]] == ["1706.03762"]
-    assert search.await_args.kwargs["limit"] == agent_api.SIMILAR_POOL and "note" in r.json()
+    vec, pool, shards = search.await_args.args
+    assert pool == agent_api.SIMILAR_POOL and shards == ["a", "b"] and "note" in r.json()
     assert bad.status_code == 422
+
+
+def test_shards_are_chosen_by_the_years_they_hold():
+    pick = qdrant_svc.shards_for_years
+    assert pick(None, 2022) == ["a", "b"]          # b holds Nov-Dec 2021 and the pre-2007 ids
+    assert pick(None, 2007) == ["b"] and pick(2010, 2015) == ["a"]
+    assert pick(2023, None) == ["b", "recent"] and pick(2026, None) == ["recent"]
+    assert pick(None, None) == ["a", "b", "recent"]
+
+
+async def test_a_shard_search_keeps_every_shards_pool(monkeypatch):
+    from types import SimpleNamespace as P
+    monkeypatch.setattr(qdrant_svc, "_active_backends", lambda: ["a", "b", "recent"])
+    seen = []
+
+    def run(vec, limit, with_vectors=False, exclude=None, oversampling=None):
+        b = qdrant_svc._BACKEND.get()
+        seen.append(b)
+        return [P(payload={"arxiv_id": f"{b}{i}"}, score=(0.9 if b == "b" else 0.5) - i / 1000) for i in range(limit)]
+    monkeypatch.setattr(qdrant_svc, "_run_vector_search", run)
+    out = await qdrant_svc.search_by_vector_in_shards([0.0], 3, ["a", "b"])
+    assert sorted(seen) == ["a", "b"] and len(out) == 6           # a's lower scores survive the merge
+    assert [o["arxiv_id"] for o in out][:3] == ["b0", "b1", "b2"]
 
 
 async def test_hn_fields_have_names_and_a_short_key_never_matches_inside_one(world, monkeypatch):

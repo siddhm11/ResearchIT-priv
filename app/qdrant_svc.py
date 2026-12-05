@@ -194,7 +194,8 @@ def _active_backends() -> list[str]:
     return backends
 
 
-async def _fanout(make_coro, label: str, deadline_s: float | None = None) -> list:
+async def _fanout(make_coro, label: str, deadline_s: float | None = None,
+                  backends: list[str] | None = None) -> list:
     """Run make_coro() once per active backend, concurrently.
 
     `make_coro` is a zero-arg callable returning a NEW coroutine per call --
@@ -210,7 +211,9 @@ async def _fanout(make_coro, label: str, deadline_s: float | None = None) -> lis
     a late result beats an empty one. Each shard's time is kept per label in
     /healthz/runtime, and each late shard is counted.
     """
-    backends = _active_backends()
+    backends = [b for b in _active_backends() if backends is None or b in backends]
+    if not backends:
+        return []
 
     async def one(backend: str):
         # Each gather() branch becomes a Task with its own copy of the context,
@@ -626,6 +629,49 @@ async def search_by_vector_with_scores(
             out.append(item)
         lists.append(out)
     return _merge_by_score(lists, limit)
+
+
+# Which first-posted years each shard can hold (measured 6 Dec 2026 from point
+# ids): a = 0704.x to 2111.14706; b = 2111.14708 to 2505.x, then the old-style
+# ids (hep-th/9711200, before 2007); recent = 2506.x on. None = open-ended.
+SHARD_YEARS: dict[str, tuple[tuple[int | None, int | None], ...]] = {
+    "a": ((2007, 2021),),
+    "b": ((None, 2006), (2021, 2025)),
+    "recent": ((2025, None),),
+}
+
+
+def shards_for_years(since_year: int | None, before_year: int | None) -> list[str]:
+    """Backends that can hold a paper first posted in [since_year, before_year)."""
+    lo, hi = since_year or 0, (before_year - 1) if before_year else 9999
+    return [b for b, spans in SHARD_YEARS.items()
+            if any((s or 0) <= hi and (e or 9999) >= lo for s, e in spans)]
+
+
+async def search_by_vector_in_shards(
+    query_vector: list[float],
+    per_shard: int,
+    backends: list[str],
+    exclude_ids: set[str] | None = None,
+) -> list[dict]:
+    """Nearest papers from the named shards only, `per_shard` from each, merged
+    by score WITHOUT cutting the merge to `per_shard`.
+
+    For year-bounded neighbours ("older work like this"): in a busy field the
+    whole-index top 500 can be all recent papers (the RAG paper's held one
+    pre-2022 paper), while the old shard's own top 100 is all older work. A
+    caller filters by year afterwards. No year is stored in Qdrant: adding one
+    would rewrite every point (payload updates copy points out of indexed
+    segments) on the free tier."""
+    per_backend = await _fanout(
+        lambda: _in_executor(_run_vector_search, query_vector, per_shard, False, exclude_ids, None),
+        "search_by_vector_in_shards", None, backends=backends,
+    )
+    exclude = exclude_ids or set()
+    lists = [[{"arxiv_id": (r.payload or {}).get("arxiv_id"), "score": float(r.score)}
+              for r in results or [] if (r.payload or {}).get("arxiv_id") not in exclude]
+             for results in per_backend]
+    return _merge_by_score(lists, per_shard * max(1, len(lists)))
 
 
 async def search_recent(
