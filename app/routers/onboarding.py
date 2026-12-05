@@ -186,6 +186,11 @@ async def seed_search(
     user_id: str | None = Cookie(default=None, alias=COOKIE_NAME),
 ):
     """Search for papers to save as seed interests during onboarding."""
+    # Onboarding is for people: a crawler or script gets an empty list, and
+    # never a search (the rewriter is a Groq call) or a cookie (§3.11).
+    from app import bots
+    if bots.is_bot(request):
+        return HTMLResponse("")
     user_id = user_id or str(uuid.uuid4())
 
     papers = []

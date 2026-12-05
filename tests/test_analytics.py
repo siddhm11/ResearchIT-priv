@@ -99,6 +99,11 @@ def overview_client(monkeypatch, calls):
 
     monkeypatch.setattr(groq_svc, "generate_search_summary", fake_summary)
     monkeypatch.setattr(turso_svc, "fetch_metadata_batch", meta)
+    # An overview is written only for a search this server ran (doc 06, 2026-12-05).
+    from app import search_cache
+    search_cache.put("drone navigation", [{"arxiv_id": i} for i in ("2609.00001", "2609.00002", "2609.00009")],
+                     {"retrieval_mode": "hybrid"})
+    search_cache.put("drones", [{"arxiv_id": "2609.00001"}], {"retrieval_mode": "hybrid"})
     from app.main import app
     return TestClient(app)
 
