@@ -62,7 +62,13 @@ def _env_int(name: str, default: int) -> int:
 
 SEARCH_PER_MIN = _env_int("AGENT_SEARCH_PER_MIN", 10)
 SEARCH_PER_DAY = _env_int("AGENT_SEARCH_PER_DAY", 500)
-BROKER_SEARCH_PER_MIN = _env_int("AGENT_BROKER_SEARCH_PER_MIN", 60)
+# Measured on the Space 6 Dec 2026: agent searches run one at a time behind
+# the gate, ~5.3 s each, so the server's ceiling is ~12 a minute whatever the
+# budgets say (three back-to-back streams got 12.1/min, the rest 503 Busy).
+# Saturated, readers' searches went 4.7 s -> 6.1 s median, p90 5.1 -> 7.7-9.1 s.
+# 20 a minute for a broker is above that ceiling: the gate, not the budget, is
+# what protects readers.
+BROKER_SEARCH_PER_MIN = _env_int("AGENT_BROKER_SEARCH_PER_MIN", 20)
 BROKER_SEARCH_PER_DAY = _env_int("AGENT_BROKER_SEARCH_PER_DAY", 5000)
 CALLS_PER_MIN = _env_int("AGENT_CALLS_PER_MIN", 120)          # every other tool
 BROKER_CALLS_PER_MIN = _env_int("AGENT_BROKER_CALLS_PER_MIN", 600)
