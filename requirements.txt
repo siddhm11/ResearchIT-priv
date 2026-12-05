@@ -14,6 +14,15 @@ numpy>=2.5.3
 scipy>=1.11
 python-multipart>=0.0.32
 
+# ── Agent API: the MCP server at /mcp (doc 06, 2026-12-05) ───────────────────
+# Pinned exactly: the SDK serves both protocol eras clients use today
+# (2025-11-25 and 2026-07-28), and its API moved between 1.x and 2.x.
+# httpx2 is the SDK's client library (the server never imports it); 2.18.0 came
+# out on 2026-12-04, so the previous release until it has been out a while.
+mcp==2.3.0
+mcp-types==2.3.0
+httpx2==2.17.1
+
 # ── Phase 3: Hybrid semantic search ──────────────────────────────────────────
 # Pinned exactly, and deliberately.
 #
