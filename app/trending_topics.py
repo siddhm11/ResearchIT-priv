@@ -21,7 +21,9 @@ A topic is named by a phrase from its papers' titles, Hugging Face keywords and
 summaries, chosen for being common inside it and rare outside it. The name must
 appear in NAME_COVERAGE of its papers or the topic gets none: Hugging Face's
 own top keywords covered a median 21% of a topic, and one topic that passed the
-test was a mix whose best phrase ("benchmark") covered 25%. No model writes the
+test was a mix whose best phrase ("benchmark") covered 25%. The name shown must
+read as a noun phrase, never a bare verb or adjective (name_topic: "Embodied" ->
+"Embodied Agents", "Evaluate" -> "Evaluation", 6 Dec 2026). No model writes the
 names (doc 06 defers LLM cluster summaries to Phase 8).
 
 Switch TRENDING_PAGE (app/features.py): off does nothing, shadow computes the
@@ -81,6 +83,47 @@ benchmarks evaluation dataset datasets reasoning foundation technical report""".
 _WORD = re.compile(r"[a-z][a-z0-9\-]+")
 _SEGMENT = re.compile(r"[|.;:,()\[\]!?]")
 
+# A name must read as a research topic, a noun phrase. On 6 Dec the namer
+# showed "Embodied", "Looped" (adjectives) and "Evaluate" (a verb). Words below
+# are never a name alone, and a longer phrase never ends on one: no tagger is
+# installed, so these are a short list plus suffixes (_is_modifier). Last words
+# are made singular by phrases(), so "-ous" shows as "-ou" ("dexterou").
+_ADJECTIVES = set("""interactive autoregressive generative agentic physical robotic spatial visual temporal
+efficient recursive sparse linear egocentric general generalist human neural latent adaptive robust causal
+discrete parallel speculative synthetic scientific semantic symbolic autonomous conversational collaborative
+open deep large small long short fast better global local dynamic static hybrid multilingual private secure
+safe hierarchical contrastive implicit explicit reliable faithful trustworthy harmful proactive dense compact
+lightweight native universal digital mobile social medical clinical financial legal mathematical geometric
+real-world real-time open-source open-ended end-to-end vision-language vision-language-action text-to-image
+text-to-video image-to-video audio-visual multi-agent multi-turn multi-modal cross-modal omni-modal""".split())
+_VERBS = set("""evaluate improve reveal enable generate learn train scale align detect predict understand
+reason plan edit compress distill quantize translate explain optimize boost accelerate unlock achieve
+rethink revisit measure benchmark probe make let help""".split())
+# Gerunds that name a field ("Planning"), and so may stand alone.
+_GERUNDS = set("""planning rendering programming pruning scheduling clustering fine-tuning prompting
+red-teaming watermarking captioning tracking grounding benchmarking""".split())
+# A rejected verb's own noun: the topic is about that ("Evaluate" -> "Evaluation").
+_NOUN_OF = {"evaluate": "evaluation", "evaluating": "evaluation", "align": "alignment",
+            "aligning": "alignment", "detect": "detection", "predict": "prediction", "compress": "compression",
+            "distill": "distillation", "quantize": "quantization", "translate": "translation",
+            "explain": "explanation", "optimize": "optimization", "retrieve": "retrieval", "plan": "planning",
+            "edit": "editing"}
+_ADJ_SUFFIXES = ("ous", "ou", "able", "ible", "ly")
+_IVE_NOUNS = {"objective", "archive", "initiative", "directive", "alternative", "incentive", "narrative",
+              "perspective"}
+# The last part of a hyphenated modifier ("on-policy", "long-context", "token-level").
+_HYPHEN_MODIFIER = set("""level free aware based shot step grained scale time horizon context policy duplex
+modal end source ended wise centric agnostic specific efficient intensive oriented language action""".split())
+_HYPHEN_PREFIX = {"on", "off", "multi", "full", "real", "open", "high", "low", "zero", "few", "fine", "non"}
+
+# A one-word name ending so is a mass noun and stays singular when shown.
+_MASS_SUFFIXES = ("tion", "sion", "ment", "ness", "ance", "ence", "ity", "ing")
+
+NAME_LONGER_BAR = 0.20     # a longer phrase replacing a noun must cover this much of the topic
+NAME_MODIFIER_BAR = 0.10    # ... and one completing an adjective or verb ("embodied" -> "embodied agent")
+NAME_MULTIWORD_RATIO = 0.9  # a 2-3 word phrase this nearly as distinctive beats a single word
+NAME_FRAGMENT_RATIO = 0.85  # "looped language" in nearly every paper with "looped language model" is that
+
 
 def _singular(word: str) -> str:
     if word.endswith("ies") and len(word) > 4:
@@ -111,13 +154,77 @@ def paper_text(p: dict) -> str:
     return " | ".join([p.get("title") or "", " | ".join(p.get("keywords") or []), p.get("summary") or ""])
 
 
+def _is_modifier(word: str) -> bool:
+    """A word that is a verb or an adjective here, never a topic by itself."""
+    if word in _GERUNDS:
+        return False
+    if word in _ADJECTIVES or word in _VERBS or word in _NOUN_OF:
+        return True
+    if "-" in word:
+        first, *_, last = word.split("-")
+        return first in _HYPHEN_PREFIX or last in _HYPHEN_MODIFIER or last.endswith(("ed", "ing"))
+    if word.endswith("ing") or (word.endswith("ed") and not word.endswith("eed")):
+        return True
+    if word.endswith("ive") and word not in _IVE_NOUNS:
+        return True
+    if word.endswith(("aly", "ily", "ply", "bly", "oly")):     # anomaly, family, assembly
+        return False
+    return word.endswith(_ADJ_SUFFIXES)
+
+
+def _verb_form(word: str) -> bool:
+    """`word` is one of _VERBS, perhaps inflected ("evaluates", "improved", "revealing")."""
+    for suffix in ("", "s", "es", "d", "ed", "ing"):
+        if suffix and not word.endswith(suffix):
+            continue
+        stem = word[:len(word) - len(suffix)] if suffix else word
+        if stem in _VERBS or stem + "e" in _VERBS:
+            return True
+    return False
+
+
+def _reads_as_name(phrase: str) -> bool:
+    """A noun phrase: a single word that is no modifier, or 2-3 words that
+    neither start with a verb ("improves diffusion") nor end on a modifier
+    ("learning with verifiable"). A longer phrase may end in "-ing" ("motion
+    planning", "reinforcement learning") unless it follows a function word."""
+    words = phrase.split()
+    if len(words) == 1:
+        return not _is_modifier(phrase)
+    if _verb_form(words[0]):
+        return False
+    last = words[-1]
+    if last.endswith("ing"):
+        return words[-2] not in _FUNCTION
+    return not _is_modifier(last)
+
+
+def _contains(longer: str, shorter: str) -> bool:
+    a, b = longer.split(), shorter.split()
+    return len(a) > len(b) and any(a[i:i + len(b)] == b for i in range(len(a) - len(b) + 1))
+
+
 def name_topic(members: list[set[str]], df: Counter, n_all: int) -> tuple[str | None, float, list[str]]:
     """(name, the share of members carrying it, up to ALSO_TERMS other phrases).
 
-    The name is the most distinctive phrase that NAME_COVERAGE of the topic
-    carries. A single word gives way to a longer phrase that contains it and
-    is nearly as common ("world" -> "world model"). No phrase that common, no
-    name: the topic is then left out of anything a reader sees."""
+    A topic is named only when some phrase is carried by NAME_COVERAGE of it.
+    The name is then the most distinctive such phrase that reads as a noun
+    phrase (_reads_as_name), taking, in this order:
+
+      * a 2-3 word phrase that NAME_COVERAGE carries and that is nearly as
+        distinctive (NAME_MULTIWORD_RATIO) in place of a single word: "reward"
+        -> "reinforcement learning";
+      * for a single word, the most distinctive longer phrase containing it
+        that NAME_LONGER_BAR of the topic carries ("world" -> "world model"),
+        or NAME_MODIFIER_BAR when the word is an adjective or verb ("looped"
+        -> "looped transformer", "embodied" -> "embodied agent");
+      * a verb's own noun ("evaluate" -> "evaluation");
+      * else the next phrase. None reads as a name: the best 2-3 word phrase
+        NAME_MODIFIER_BAR carries, or no name.
+
+    A phrase nearly every carrier of which carries a longer phrase containing
+    it stands for that phrase ("world action" -> "world action model"). An
+    unnamed topic is left out of anything a reader sees."""
     size = len(members)
     counts = Counter(g for m in members for g in m)
     cands = []
@@ -130,16 +237,62 @@ def name_topic(members: list[set[str]], df: Counter, n_all: int) -> tuple[str | 
     named = [(sc, g, cov) for sc, g, cov in cands if cov >= NAME_COVERAGE]
     if not named:
         return None, max((cov for _s, _g, cov in cands), default=0.0), []
-    _score, name, cov = named[0]
-    if " " not in name:
-        longer = [(c2, g) for _s, g, c2 in cands if " " in g and name in g.split() and c2 >= max(0.25, cov * 0.35)]
+
+    def whole(g: str, cov: float) -> tuple[str, float]:
+        """`g`, or the longer phrase it is a fragment of."""
+        longer = [(c2, h) for _s, h, c2 in cands if _contains(h, g) and c2 >= cov * NAME_FRAGMENT_RATIO]
+        return (max(longer)[1], max(longer)[0]) if longer else (g, cov)
+
+    score = {g: s for s, g, _c in cands}
+
+    def phrases_with(word: str, bar: float) -> list[tuple[float, str, float]]:
+        out = []
+        for _s, g, c2 in cands:
+            if " " in g and word in g.split() and c2 >= bar:
+                g, c2 = whole(g, c2)
+                if _reads_as_name(g):
+                    out.append((score[g], g, c2))
+        return out
+
+    name = None
+    for sc, g, cov in named:
+        if " " in g:
+            g, cov = whole(g, cov)
+            if _reads_as_name(g):
+                name = (g, cov)
+                break
+            continue
+        multi = [(s2, *whole(h, c2)) for s2, h, c2 in named if " " in h and s2 >= sc * NAME_MULTIWORD_RATIO]
+        multi = [m for m in multi if _reads_as_name(m[1])]
+        if multi:
+            name = max(multi)[1:]
+            break
+        modifier = _is_modifier(g)
+        longer = phrases_with(g, NAME_MODIFIER_BAR if modifier else max(NAME_LONGER_BAR, cov * 0.35))
         if longer:
-            cov, name = max(longer)
+            name = max(longer)[1:]
+            break
+        if not modifier:
+            name = (g, cov)
+            break
+        if g in _NOUN_OF:
+            name = (_NOUN_OF[g], cov)
+            break
+    if name is None:
+        fallback = [(s, *whole(g, c)) for s, g, c in cands if " " in g and c >= NAME_MODIFIER_BAR]
+        fallback = [f for f in fallback if _reads_as_name(f[1])]
+        if not fallback:
+            return None, named[0][2], []
+        name = max(fallback)[1:]
+    name, cov = name
     also = []
     for _s, g, c2 in cands:
         if len(also) == ALSO_TERMS:
             break
-        if c2 >= 0.12 and not any(g in t or t in g for t in [name] + also):
+        if c2 < 0.12:
+            continue
+        g = whole(g, c2)[0]
+        if _reads_as_name(g) and not any(g in t or t in g for t in [name] + also):
             also.append(g)
     return name, cov, also
 
@@ -159,6 +312,10 @@ def display_name(phrase: str, titles: list[str]) -> str:
     # adjective there (70 to 12 on 24 Oct), while "memories" (7 to 220) is not
     # how the field names its topic. A longer name needs half as often.
     top, n = forms.most_common(1)[0]
+    if " " not in phrase and phrase.endswith(_MASS_SUFFIXES):    # "Evaluation", never "Evaluations"
+        singular = [(c, f) for f, c in forms.items() if f.lower() == phrase]
+        form = max(singular)[1] if singular else phrase
+        return form[:1].upper() + form[1:]
     floor = max(1, math.ceil(n / 10)) if " " not in phrase else (n + 1) // 2
     plural = [(c, f) for f, c in forms.items() if f.lower() != phrase and f.lower().endswith("s") and c >= floor]
     form = max(plural)[1] if plural else top
