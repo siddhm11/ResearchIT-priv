@@ -269,3 +269,13 @@ async def test_hn_fields_have_names_and_a_short_key_never_matches_inside_one(wor
         cs = (await c.get("/v1/hn/lasting", params={"field": "cs"})).json()
     assert all_["results"][0]["field"] == "Biology, economics & statistics"
     assert [r["id"] for r in econ["results"]] == ["1002.2284"] and cs["results"] == []
+
+
+async def test_a_long_question_is_cut_at_a_word_not_refused(world):
+    long_q = "Which paper first introduced " + "a deeply bidirectional transformer encoder " * 10
+    async with client() as c:
+        r = await c.get("/v1/search", params={"q": long_q})
+        short = await c.get("/v1/search", params={"q": "x"})
+    body = r.json()
+    assert r.status_code == 200 and len(body["query"]) <= agent_api.QUERY_MAX_CHARS + 1
+    assert "cut to its first" in body["note"] and short.status_code == 422

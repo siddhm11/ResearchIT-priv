@@ -394,12 +394,18 @@ def _matches(p: dict, since_year: int | None, category: str | None) -> bool:
     return True
 
 
+QUERY_MAX_CHARS = 300
+
+
 async def search(query: str, limit: int = 10, since_year: int | None = None,
                  category: str | None = None) -> dict:
     """Papers for a topic or question, best first."""
-    q = clean(query)
-    if len(q) < 2 or len(q) > 300:
-        raise BadInput("Pass a query of 2 to 300 characters, e.g. 'contrastive learning for "
+    full = clean(query)
+    # A long question is cut at a word, not refused: a 327-character LitSearch
+    # question used to get a 422 (6 Dec quality comparison).
+    q = clean(full, QUERY_MAX_CHARS)
+    if len(q) < 2:
+        raise BadInput("Pass a query of at least 2 characters, e.g. 'contrastive learning for "
                        "speech'. Keep acronyms as the user wrote them.")
     limit = max(1, min(int(limit or 10), 25))
     if since_year is not None and not (1990 <= int(since_year) <= datetime.date.today().year):
@@ -421,7 +427,9 @@ async def search(query: str, limit: int = 10, since_year: int | None = None,
         "match": "weak" if weak else "ok",
         "note": ("None of these is a close match; the corpus is arXiv research papers. "
                  "Try naming a method, field or question." if weak else
-                 "Use fetch for a paper's full abstract and details, similar_papers for work like one."),
+                 "Use fetch for a paper's full abstract and details, similar_papers for work like one.")
+                + (f" Your query was cut to its first {QUERY_MAX_CHARS} characters; shorter, specific "
+                   "queries work best." if len(full) > len(q) else ""),
         "source": source,
     }
 
