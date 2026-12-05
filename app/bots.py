@@ -133,4 +133,6 @@ def page_type(path: str) -> str:
         return "crawl_file"
     if path in ("/about", "/privacy", "/compare"):
         return "about"
+    if path == "/v1" or path.startswith(("/v1/", "/mcp", "/llms.txt")):
+        return "agent_api"
     return "other"

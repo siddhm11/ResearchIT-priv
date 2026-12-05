@@ -293,6 +293,13 @@ app.include_router(share.router)
 app.include_router(digest.router)
 app.include_router(daily.router)
 app.include_router(beacon.router)
+# The agent API (app/agent_api.py; switch AGENT_API). Guarded like `space`:
+# a fault here must never stop the site.
+try:
+    from app.routers import agent_v1 as _agent_v1
+    app.include_router(_agent_v1.router)
+except Exception as _e:  # pragma: no cover - defensive
+    print(f"[main] agent API unavailable ({_e})")
 app.include_router(pages.router)
 # researchit-space (3D map client) JSON API. Guarded the same way as the Turso
 # sync and BGE-M3 warmup above: this router is additive, and a fault inside it
@@ -383,6 +390,6 @@ async def _not_found(request: Request, exc):
     its callers parse; every human-facing route gets the normal layout.
     """
     path = request.url.path
-    if path.startswith("/api/") or path.startswith("/healthz"):
+    if path.startswith(("/api/", "/healthz", "/v1", "/mcp")):
         return JSONResponse({"detail": "Not Found"}, status_code=404)
     return templates.TemplateResponse(request, "not_found.html", {}, status_code=404)
