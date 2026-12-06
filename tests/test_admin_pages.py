@@ -71,13 +71,15 @@ def test_readers_page_counts_readers_and_leaves_the_owner_out():
 # ── searches ─────────────────────────────────────────────────────────────────
 
 def seed_searches():
-    s = ("INSERT INTO search_log (query, query_id, n_results, mode, rewritten, latency_ms, owner) "
-         "VALUES (?, ?, ?, ?, ?, ?, ?)")
+    s = ("INSERT INTO search_log (query, query_id, n_results, mode, rewritten, latency_ms, owner, js) "
+         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
     ix = "INSERT INTO interactions (user_id, paper_id, event_type, source, query_id) VALUES ('r', '2609.00001', ?, 'search', ?)"
-    run((s, ("drone navigation", "q1", 10, "hybrid", "UAV vision-language navigation", 900, 0)),
-        (s, ("Drone navigation", "q2", 10, "hybrid", None, 800, 0)),
-        (s, ("xqzzv", "q3", 0, "keyword", None, 300, 0)),
-        (s, ("owner test", "q4", 5, "hybrid", None, 100, 1)),
+    run((s, ("drone navigation", "q1", 10, "hybrid", "UAV vision-language navigation", 900, 0, 1)),
+        (s, ("Drone navigation", "q2", 10, "hybrid", None, 800, 0, 1)),
+        (s, ("xqzzv", "q3", 0, "keyword", None, 300, 0, 1)),
+        (s, ("owner test", "q4", 5, "hybrid", None, 100, 1, 1)),
+        # A browser that never ran the page's script (app/visitor_check.py).
+        (s, ("lora fine-tuning", "q5", 10, "hybrid", None, 700, 0, 0)),
         (ix, ("save", "q1")), (ix, ("click", "q2")),
         ("INSERT INTO search_overviews (cache_key, query, overview) VALUES ('k', 'drone navigation', ?)",
          ("<strong>Drones</strong> navigate <script>alert(1)</script>",)))
@@ -93,12 +95,16 @@ def test_searches_page_shows_volume_queries_and_what_came_of_them():
     assert "owner test" not in html                                     # the owner's search is left out
     assert "<script>alert(1)</script>" not in html and "<strong>Drones" not in html   # model text as text
     assert "Drones navigate" in html
+    assert "lora fine-tuning" not in html and "Show every search" in html   # a crawler is not someone searching
+    every = get("/admin/searches?all=1&preview=owner-token").text
+    assert '<span class="ai-kpi-label">Searches</span><span class="ai-kpi-value">4</span>' in every
+    assert "lora fine-tuning" in every
 
 
 
 def test_searches_page_shows_speed_after_a_quiet_spell():
-    s = ("INSERT INTO search_log (query, query_id, n_results, mode, latency_ms, owner, encode_ms, rerank_ms, gap_s) "
-         "VALUES (?, ?, 10, 'hybrid', ?, 0, ?, ?, ?)")
+    s = ("INSERT INTO search_log (query, query_id, n_results, mode, latency_ms, owner, encode_ms, rerank_ms, gap_s, js) "
+         "VALUES (?, ?, 10, 'hybrid', ?, 0, ?, ?, ?, 1)")
     run((s, ("warm search", "q1", 1500, 140, 600, 30)), (s, ("after the night", "q2", 9151, 3839, 4345, 11880)))
     html = get("/admin/searches" + TOKEN).text
     assert "After an hour or more without a search</th><td>1</td>" in html
@@ -150,3 +156,21 @@ def test_feed_page_shows_cards_and_what_readers_did_with_them():
     assert "Starter (no saves yet)" in html and "Interests" in html
     with_me = get("/admin/feed?me=1&preview=owner-token").text
     assert '<span class="ai-kpi-label">Cards shown</span><span class="ai-kpi-value">5</span>' in with_me
+
+
+# ── browsers that never run the page's script (app/visitor_check.py) ────────
+
+def test_visibility_page_names_browsers_that_never_run_the_script():
+    from types import SimpleNamespace
+    from app import visitor_check
+    visitor_check.reset()
+    scraper = SimpleNamespace(headers={"user-agent": "Mozilla/5.0 Chrome/131", "x-forwarded-for": "192.0.2.44"},
+                              client=None)
+    for _ in range(30):
+        visitor_check.note_page(scraper)
+    try:
+        html = get("/admin/visibility" + TOKEN).text
+    finally:
+        visitor_check.reset()
+    assert "Browsers that never run the page" in html
+    assert "192.0.2.0/24" in html and "Mozilla/5.0 Chrome/131" in html

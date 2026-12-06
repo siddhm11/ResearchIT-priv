@@ -17,7 +17,7 @@ async def client(monkeypatch):
     monkeypatch.setattr(turso_svc, 'fetch_metadata_batch', metadata)
     monkeypatch.setattr(qdrant_svc, 'get_paper_vectors', AsyncMock(return_value={}))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test',
-                               cookies={'arxiv_user_id': 'reader'}) as c:
+                               cookies={'arxiv_user_id': 'reader', 'rit_js': '1'}) as c:  # script has run
         yield c
 
 

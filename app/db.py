@@ -527,6 +527,8 @@ _MIGRATION_SEARCH_TIMES = [
     "ALTER TABLE search_log ADD COLUMN rewrite_ms INTEGER",
     "ALTER TABLE search_log ADD COLUMN meta_ms INTEGER",
     "ALTER TABLE search_log ADD COLUMN gap_s INTEGER",
+    # 1 when the browser had already run the page's script (app/visitor_check.py).
+    "ALTER TABLE search_log ADD COLUMN js INTEGER",
 ]
 
 # ── Follows replicated (2026-11-13): soft unfollow + a change time ───────────

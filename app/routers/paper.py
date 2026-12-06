@@ -34,7 +34,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app import (abstract_svc, ai_usage, arxiv_svc, ask_svc, bots, briefing_svc, config, db, features, groq_svc,
                  hf_papers_svc, hn_svc, http_client, paper_source_svc, qdrant_svc, readability, runtime_stats,
-                 turso_svc, user_state as us)
+                 turso_svc, user_state as us, visitor_check)
 from app.routers import share
 from app.routers.figures import figure_credit, figure_url
 from app.config import COOKIE_NAME, COOKIE_MAX_AGE
@@ -109,6 +109,48 @@ async def _related(arxiv_id: str, seen: set[str]) -> list[dict]:
     return [meta[i] for i in ids if i in meta]
 
 
+def _fetch_from_arxiv(arxiv_id: str, paper: dict) -> None:
+    """Queue what a reader's view asks of arXiv. Never awaited.
+
+    A cut abstract is queued for its full text, which the next view shows, and
+    the arXiv HTML page (figures, sections, paragraphs) is read once in the
+    background when PAPER_SOURCES is shadow or on. Not for crawlers: the
+    sitemap and IndexNow invite a crawl of thousands of papers, and each would
+    queue two arXiv fetches."""
+    if abstract_svc.is_truncated(paper.get("abstract")):
+        abstract_svc.request(arxiv_id)
+    paper_source_svc.schedule(arxiv_id)
+
+
+async def first_confirmed_view(user_id: str, path: str) -> None:
+    """The beacon of a browser's first page that ran its script, on a paper page.
+
+    The page itself held back (paper_page: `confirmed` was False), so its
+    history row and arXiv fetches happen here instead. Best-effort."""
+    if not path.startswith("/p/"):
+        return
+    arxiv_id = canonical_arxiv_id(path[3:].strip("/"))
+    if not abstract_svc.valid_id(arxiv_id):
+        return
+    try:
+        paper = await _fetch_one(arxiv_id)
+        if paper is None:
+            return
+        _fetch_from_arxiv(arxiv_id, paper)
+        # A page opened from a ranked list already logged its click; the
+        # beacon carries no query string, so look rather than log twice.
+        import aiosqlite
+        async with aiosqlite.connect(config.DB_PATH) as conn:
+            cur = await conn.execute(
+                "SELECT 1 FROM interactions WHERE user_id = ? AND paper_id = ? "
+                "AND timestamp >= datetime('now', '-10 minutes') LIMIT 1", (user_id, arxiv_id))
+            if await cur.fetchone():
+                return
+        await db.log_interaction(user_id=user_id, paper_id=arxiv_id, event_type="view", source="paper_page")
+    except Exception as e:
+        print(f"[paper] first view for {arxiv_id} failed: {e}")
+
+
 @router.get("/p/{arxiv_id:path}", response_class=HTMLResponse)
 async def paper_page(
     arxiv_id: str,
@@ -136,6 +178,11 @@ async def paper_page(
     # does, but leaves no trace in reader data: no cookie, no user state, no
     # click or view row (CLAUDE.md §3.11; app/bots.py).
     bot = bots.is_bot(request)
+    # Work that only matters to a reader (the arXiv fetches, the history row)
+    # waits until this browser has run the page's script: a crawler that hides
+    # what it is opened every paper on the site, once each (app/visitor_check.py).
+    # A person's first page is caught up by the beacon (first_confirmed_view).
+    confirmed = not bot and visitor_check.confirmed(request)
     returning_reader = user_id is not None and not bot
     if bot:
         user_id = None
@@ -155,12 +202,8 @@ async def paper_page(
     # Off the request path: request() only schedules the fetch.
     # Not for crawlers: the sitemap and IndexNow invite a crawl of thousands of
     # papers, and each would queue two arXiv fetches.
-    if not bot and abstract_svc.is_truncated(paper.get("abstract")):
-        abstract_svc.request(arxiv_id)
-    # Likewise the arXiv HTML page (figures, sections, paragraphs), read once
-    # in the background when PAPER_SOURCES is shadow or on. Never awaited here.
-    if not bot:
-        paper_source_svc.schedule(arxiv_id)
+    if confirmed:
+        _fetch_from_arxiv(arxiv_id, paper)
 
     paper = {
         **paper,
@@ -212,7 +255,7 @@ async def paper_page(
             )
         except Exception as e:   # a lost click must never cost the page
             print(f"[paper] click log failed for {arxiv_id}: {e}")
-    elif returning_reader:
+    elif returning_reader and confirmed:
         # A direct visit belongs in reading history, but has no ranked exposure
         # to attribute. A separate view event must not inflate feed CTR or
         # become a positive/negative profile update. Cookie-less requests

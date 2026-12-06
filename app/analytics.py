@@ -9,8 +9,10 @@ search_log        one row per search: the query (whitespace collapsed, at most
                   the retrieval mode, the AI rewrite when it changed the query,
                   the time taken and each stage's (none for an answer from
                   the cache) with the seconds since the search before, and
-                  owner = 1 when the searcher holds the preview token. Not
-                  stored against the reader.
+                  owner = 1 when the searcher holds the preview token, and
+                  js = 1 when the browser had already run the page's script
+                  (app/visitor_check.py; NULL before 7 Dec 2026). Not stored
+                  against the reader.
 search_overviews  the AI overview shown for a query and its top papers. Also
                   the overview cache: the same query over the same papers is
                   answered from here for OVERVIEW_TTL_S instead of a new call.
@@ -21,6 +23,10 @@ reader_days       one row per reader (the anonymous cookie; there are no
                   a browser holding the preview token, so the owner's own use
                   can be left out. Counted by observe(), called from the HTTP
                   middleware for every request, so no route has to remember.
+                  Written only for a browser that ran the page's script (or
+                  the owner's): an unconfirmed browser's counts wait in
+                  memory up to HOLD_S for its first beacon, then are dropped
+                  and only tallied (ops_daily `unconfirmed:*`).
 
 Query text and overviews are kept RETENTION_DAYS (90): a daily housekeeping
 run clears them here and in Turso, and the counts stay. All four tables are
@@ -63,7 +69,8 @@ QUIET_S = 3600              # a search this long after the one before counts as 
 
 
 async def log_search(query: str, query_id: str, n_results: int, mode: str, rewritten: str | None,
-                     latency_ms: int, owner: bool, stages: dict | None = None) -> None:
+                     latency_ms: int, owner: bool, stages: dict | None = None,
+                     js: bool | None = None) -> None:
     """One search, with its stage times when it ran (`stages`: its search_meta;
     None for an answer from the cache). Never raises: a search must not fail
     because it couldn't be counted."""
@@ -76,8 +83,9 @@ async def log_search(query: str, query_id: str, n_results: int, mode: str, rewri
         async with aiosqlite.connect(config.DB_PATH) as conn:
             await conn.execute(
                 "INSERT INTO search_log (query, query_id, n_results, mode, rewritten, latency_ms, owner, "
-                f"{', '.join(STAGES)}) VALUES ({', '.join('?' * (7 + len(STAGES)))})",
-                (q, query_id, n_results, mode, r, latency_ms, 1 if owner else 0, *times))
+                f"{', '.join(STAGES)}, js) VALUES ({', '.join('?' * (8 + len(STAGES)))})",
+                (q, query_id, n_results, mode, r, latency_ms, 1 if owner else 0, *times,
+                 None if js is None else (1 if js else 0)))
             await conn.commit()
     except Exception as e:
         errors.report("analytics", "logging a search failed", e)
@@ -148,6 +156,9 @@ READER_METRICS = ("pages", "searches", "feed_pages", "opens", "saves", "passes",
 # Set once per reader per day, by the first beacon of the day (record_beacon).
 READER_FIRSTS = ("source", "landing")
 FLUSH_S = 60
+# An unconfirmed browser's counts wait this long for its first beacon (sent
+# 1.5 s after a page shows), then are dropped. Long enough for a slow phone.
+HOLD_S = 600
 ACTIVE_CAP_S = 1800          # one page's reported time in view is capped at 30 minutes
 SYNTHETIC_UA = "researchit-" # our own scripts (scripts/search_check.py): never readers
 _PAPER_ACTION = re.compile(r"^/api/papers/[^/]+/(save|not-interested|ask)$")
@@ -159,12 +170,24 @@ def _today() -> str:
     return time.strftime("%Y-%m-%d", time.gmtime())
 
 
-def count_reader(user_id: str | None, metric: str, owner: bool = False, n: int = 1) -> None:
-    """Add to today's count for this reader. Never blocks, never raises."""
+def _row(user_id: str) -> dict:
+    row = _readers.get((_today(), user_id[:64]))
+    if row is None:
+        row = _readers[(_today(), user_id[:64])] = {"owner": False, "_ok": False, "_t": time.monotonic()}
+    return row
+
+
+def count_reader(user_id: str | None, metric: str, owner: bool = False, n: int = 1,
+                 confirmed: bool = False) -> None:
+    """Add to today's count for this reader. Never blocks, never raises.
+
+    `confirmed`: the browser has run the page's script (app/visitor_check.py).
+    An unconfirmed reader's counts are written only once it is."""
     if not user_id or metric not in READER_METRICS or n <= 0:
         return
-    row = _readers.setdefault((_today(), user_id[:64]), {"owner": False})
+    row = _row(user_id)
     row["owner"] = row["owner"] or bool(owner)
+    row["_ok"] = row["_ok"] or bool(confirmed) or bool(owner)
     row[metric] = row.get(metric, 0) + n
 
 
@@ -172,8 +195,7 @@ def first_of_day(user_id: str, field: str, value: str | None) -> None:
     """Remember `value` for today unless this reader already has one."""
     if not user_id or field not in READER_FIRSTS or not value:
         return
-    row = _readers.setdefault((_today(), user_id[:64]), {"owner": False})
-    row.setdefault(field, value[:40])
+    _row(user_id).setdefault(field, value[:40])
 
 
 def is_synthetic(request) -> bool:
@@ -240,10 +262,12 @@ def record_beacon(user_id: str | None, owner: bool, data: dict, own_host: str) -
         return "no-reader"
     kind = data.get("k")
     if kind == "view":
+        # Either way the script ran, so the reader's held counts are written;
+        # `automated` keeps a test browser out of the people counts.
         if data.get("wd"):
-            count_reader(user_id, "automated", owner)
+            count_reader(user_id, "automated", owner, confirmed=True)
             return "automated"
-        count_reader(user_id, "human", owner)
+        count_reader(user_id, "human", owner, confirmed=True)
         from app import bots
         src = traffic_source(data.get("r"), data.get("u"), own_host)
         if src != "internal":
@@ -256,7 +280,7 @@ def record_beacon(user_id: str | None, owner: bool, data: dict, own_host: str) -
         except (TypeError, ValueError):
             return "bad"
         if 0 < secs:
-            count_reader(user_id, "active_s", owner, min(secs, ACTIVE_CAP_S))
+            count_reader(user_id, "active_s", owner, min(secs, ACTIVE_CAP_S), confirmed=True)
             return "active"
     return "ignored"
 
@@ -291,35 +315,57 @@ def observe(request, status: int, content_type: str) -> None:
         if not path.startswith(("/static/", "/fig/", "/favicon")):
             ops_digest.count("synthetic:requests")
         return
+    from app import features, visitor_check
+    path, method = request.url.path, request.method
+    partial = request.headers.get("HX-Request") == "true"
+    is_page = (method == "GET" and not partial and content_type.startswith("text/html")
+               and not path.startswith(_NOT_PAGES))
+    if is_page:
+        visitor_check.note_page(request)
     user_id = request.cookies.get(config.COOKIE_NAME)
     if not user_id:
         return                                   # a first visit; the cookie is being set now
-    from app import features
     owner = features.has_preview(request)
-    path, method = request.url.path, request.method
-    partial = request.headers.get("HX-Request") == "true"
+    ok = visitor_check.confirmed(request)
     if method == "GET":
         if path == "/search" and request.query_params.get("q", "").strip():
             if not getattr(getattr(request, "state", None), "repeat_search", False):   # already counted
-                count_reader(user_id, "searches", owner)
+                count_reader(user_id, "searches", owner, confirmed=ok)
         elif path == "/api/recommendations":
-            count_reader(user_id, "feed_pages", owner)
+            count_reader(user_id, "feed_pages", owner, confirmed=ok)
         elif path.startswith("/p/") and not partial:
-            count_reader(user_id, "opens", owner)
-        if not partial and content_type.startswith("text/html") and not path.startswith(_NOT_PAGES):
-            count_reader(user_id, "pages", owner)
+            count_reader(user_id, "opens", owner, confirmed=ok)
+        if is_page:
+            count_reader(user_id, "pages", owner, confirmed=ok)
     elif method == "POST":
         m = _PAPER_ACTION.match(path)
         if m:
-            count_reader(user_id, {"save": "saves", "not-interested": "passes", "ask": "asks"}[m.group(1)], owner)
+            count_reader(user_id, {"save": "saves", "not-interested": "passes", "ask": "asks"}[m.group(1)], owner,
+                         confirmed=ok)
 
 
 async def flush_readers() -> None:
     """Write pending reader counts. On failure they are kept for the next flush."""
     if not _readers:
         return
-    items = list(_readers.items())
-    _readers.clear()
+    now = time.monotonic()
+    items, dropped = [], {}
+    for key, row in list(_readers.items()):
+        if row.get("_ok") or row.get("owner"):
+            items.append((key, _readers.pop(key)))
+        elif now - row.get("_t", now) > HOLD_S:
+            # Never ran the script: not a reader. Only the totals are kept.
+            _readers.pop(key)
+            dropped["browsers"] = dropped.get("browsers", 0) + 1
+            for m in ("pages", "searches", "opens"):
+                dropped[m] = dropped.get(m, 0) + row.get(m, 0)
+    if dropped:
+        from app import ops_digest
+        for m, n in dropped.items():
+            if n:
+                ops_digest.count(f"unconfirmed:{m}", n)
+    if not items:
+        return
     try:
         async with aiosqlite.connect(config.DB_PATH) as conn:
             cols = READER_METRICS + READER_FIRSTS
@@ -338,8 +384,9 @@ async def flush_readers() -> None:
             await conn.commit()
     except Exception as e:
         for key, add in items:
-            row = _readers.setdefault(key, {"owner": False})
+            row = _readers.setdefault(key, {"owner": False, "_ok": True, "_t": now})
             row["owner"] = row["owner"] or add["owner"]
+            row["_ok"] = True
             for m in READER_METRICS:
                 if add.get(m):
                     row[m] = row.get(m, 0) + add[m]
@@ -366,8 +413,56 @@ async def _flush_loop() -> None:
         await flush_readers()
 
 
+# The nightly search check (.github/workflows/search-check.yml) ran from 19 Nov
+# 2026 before its searches were marked as the owner's (0ad408b, 24 Nov): 523
+# rows, its 100 queries six times over, read as people searching. Relabelled at
+# start, here and in Turso; a no-op once done. Only its own queries, only then.
+NIGHTLY_QUERIES = "scripts/search_check_queries.json"
+NIGHTLY_UNMARKED = ("2026-11-19", "2026-11-24 14:00")
+
+
+async def relabel_nightly_check() -> int:
+    """Mark the unmarked nightly-check searches as the owner's. Returns rows changed here."""
+    import json
+    import os
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), NIGHTLY_QUERIES)
+    try:
+        with open(path) as f:
+            queries = sorted({ai_usage.query_subject(x["query"]) for x in json.load(f)} - {None, ""})
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(f"[analytics] nightly-check relabel skipped: {e}")
+        return 0
+    if not queries:
+        return 0
+    sql = (f"UPDATE search_log SET owner = 1 WHERE owner = 0 AND created_at >= ? AND created_at < ? "
+           f"AND query IN ({', '.join('?' * len(queries))})")
+    args = [*NIGHTLY_UNMARKED, *queries]
+    changed = 0
+    try:
+        async with aiosqlite.connect(config.DB_PATH) as conn:
+            cur = await conn.execute(sql, args)
+            changed = cur.rowcount or 0
+            await conn.commit()
+    except Exception as e:
+        errors.report("analytics", "relabelling the nightly check failed", e)
+    from app import turso_sync
+    if turso_sync.enabled():
+        try:
+            # turso_sync pushes only new rows; an old row changed here must be
+            # changed there too, or the next restore would bring the label back.
+            await turso_sync._execute([{"sql": sql, "args": [turso_sync._cell(a) for a in args]}],
+                                      timeout=60)
+        except Exception as e:
+            errors.report("analytics", "relabelling the nightly check in Turso failed", e)
+    if changed:
+        print(f"[analytics] marked {changed} nightly-check searches as the owner's")
+    return changed
+
+
 async def start() -> None:
     if not _tasks:
+        # After turso_sync.start() (app/main.py), so the restored rows are here.
+        _tasks.append(asyncio.create_task(relabel_nightly_check(), name="analytics-relabel"))
         _tasks.append(asyncio.create_task(_housekeeping_loop(), name="analytics-housekeeping"))
         _tasks.append(asyncio.create_task(_flush_loop(), name="analytics-readers"))
 
@@ -407,8 +502,17 @@ _AUTOMATED = ("SELECT user_id FROM reader_days GROUP BY user_id "
 
 
 async def readers_report(days: int = 30, include_owner: bool = False) -> dict:
-    """Readers per day, what they did, and the long view from interactions."""
-    owner_rd = "" if include_owner else "AND owner = 0"
+    """Readers per day, what they did, and the long view from interactions.
+
+    A reader is a browser whose page script reported in (human or automated),
+    or the owner's: from 1 Dec 2026 a crawler that never runs it made up most
+    of the raw rows (app/visitor_check.py). Days before the beacon existed
+    (`verified_since`) are counted as they were, having nothing to check."""
+    async with aiosqlite.connect(config.DB_PATH) as conn:
+        verified_since = (await _all(conn, "SELECT MIN(day) FROM reader_days WHERE human > 0"))[0][0]
+    ran = (f"(COALESCE(human, 0) > 0 OR COALESCE(automated, 0) > 0 OR owner = 1 OR day < '{verified_since}')"
+           if verified_since else "1 = 1")          # no beacon yet: nothing to check against
+    owner_rd = f"AND {ran}" if include_owner else f"AND owner = 0 AND {ran}"
     owner_ix = "" if include_owner else f"AND user_id NOT IN ({_OWNERS})"
     since = f"-{days - 1} day"
     async with aiosqlite.connect(config.DB_PATH) as conn:
@@ -451,6 +555,7 @@ async def readers_report(days: int = 30, include_owner: bool = False) -> dict:
     order = {"1 day": 0, "2-3 days": 1, "4-7 days": 2, "8+ days": 3}
     return {
         "include_owner": include_owner, "tracked_since": tracked_since, "windows": windows,
+        "verified_since": verified_since,
         "did": {"readers": did[0] or 0, "searched": did[1] or 0, "opened": did[2] or 0, "saved": did[3] or 0,
                 "asked": did[4] or 0, "came_back": did[5] or 0},
         "days": rows,
@@ -461,9 +566,17 @@ async def readers_report(days: int = 30, include_owner: bool = False) -> dict:
     }
 
 
-async def searches_report(days: int = 30, include_owner: bool = False) -> dict:
-    """Searches per day, what came of them, top and failing queries, and the latest."""
+async def searches_report(days: int = 30, include_owner: bool = False,
+                          include_unconfirmed: bool = False) -> dict:
+    """Searches per day, what came of them, top and failing queries, and the latest.
+
+    By default only searches from a browser that had run the page's script
+    (search_log.js = 1, recorded from 7 Dec 2026): a crawler clicking the
+    front page's example searches, or one of our own scripts, is not someone
+    searching. `include_unconfirmed` shows every row, older ones included."""
     owner = "" if include_owner else "AND s.owner = 0"
+    if not include_unconfirmed:
+        owner += " AND (s.js = 1 OR s.owner = 1)" if include_owner else " AND s.js = 1"
     since = f"-{days - 1} day"
     # A search "worked" when one of its results was opened or saved: the
     # results carry the search's query_id into interactions.
@@ -503,8 +616,11 @@ async def searches_report(days: int = 30, include_owner: bool = False) -> dict:
              "rewritten": by_day[d][4] or 0 if d in by_day else 0,
              "avg_ms": by_day[d][5] if d in by_day else None} for d in _days(days)]
     n = totals[0] or 0
+    async with aiosqlite.connect(config.DB_PATH) as conn:
+        checked_since = (await _all(conn, "SELECT MIN(created_at) FROM search_log WHERE js IS NOT NULL"))[0][0]
     return {
-        "include_owner": include_owner, "days": rows,
+        "include_owner": include_owner, "include_unconfirmed": include_unconfirmed,
+        "checked_since": (checked_since or "")[:10] or None, "days": rows,
         "totals": {"searches": n, "no_results": totals[1] or 0, "opened": totals[2] or 0, "saved": totals[3] or 0,
                    "rewritten": totals[4] or 0},
         "top": [{"query": q, "times": c, "avg_results": r, "opened": o or 0, "saved": s or 0}

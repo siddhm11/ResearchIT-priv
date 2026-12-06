@@ -130,7 +130,8 @@ SOURCE_LABELS = {"direct": "Direct (typed, bookmark, app, or no referrer)", "oth
 async def searches_dashboard(request: Request):
     if not _owner(request):
         return HTMLResponse("Not found", status_code=404)
-    data = await analytics.searches_report(include_owner=_me(request))
+    data = await analytics.searches_report(include_owner=_me(request),
+                                           include_unconfirmed=request.query_params.get("all") == "1")
     chart = bars([{"label": _day_label(d["day"]),
                    "values": {"found": d["searches"] - d["no_results"], "none": d["no_results"]}}
                   for d in data["days"]], [("found", "Found results"), ("none", "Found nothing")], unit="searches")
@@ -171,6 +172,14 @@ async def visibility_dashboard(request: Request):
     if not _owner(request):
         return HTMLResponse("Not found", status_code=404)
     data = await visibility.report()
+    from app import ops_digest, visitor_check
+    unconfirmed: dict[str, int] = {}
+    for metrics in (await ops_digest.last_days(7)).values():
+        for k, n in metrics.items():
+            if k.startswith("unconfirmed:"):
+                unconfirmed[k[12:]] = unconfirmed.get(k[12:], 0) + (n or 0)
+    data["silent"] = visitor_check.report()
+    data["unconfirmed"] = unconfirmed
     chart = bars([{"label": _day_label(d["day"]), "values": d["values"]} for d in data["days"]],
                  [(k, label) for k, label in visibility.CLASSES], unit="fetches")
     return templates.TemplateResponse(request, "admin_visibility.html", {

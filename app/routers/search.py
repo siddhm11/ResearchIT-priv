@@ -17,7 +17,7 @@ import uuid
 from fastapi import APIRouter, Request, Cookie
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from app import (analytics, arxiv_svc, bots, card_data, config, db, features, figure_prewarm, runtime_stats,
-                 search_cache, turso_svc, user_state as us, hybrid_search_svc)
+                 search_cache, turso_svc, user_state as us, hybrid_search_svc, visitor_check)
 from app.config import COOKIE_NAME, COOKIE_MAX_AGE, ARXIV_MAX_RESULTS
 from app.templates_env import templates
 
@@ -356,7 +356,10 @@ async def search(
                                    # it never shows up as people searching.
                                    features.has_preview(request) or analytics.is_synthetic(request),
                                    # A cached answer carries the stage times of the search it copies.
-                                   None if search_meta.get("cached") else search_meta)
+                                   None if search_meta.get("cached") else search_meta,
+                                   # Whether this browser has run the page's script: a
+                                   # crawler that never does is not someone searching.
+                                   js=visitor_check.confirmed(request))
 
     # htmx restoring a page it has no snapshot of asks with HX-Request too, and
     # swaps the answer in as the whole body, so it gets the whole page.
