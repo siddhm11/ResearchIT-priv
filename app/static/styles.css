@@ -2617,6 +2617,14 @@ a.src:hover { text-decoration: underline; }
 .prose p { margin: .5rem 0 1rem; }
 .prose a { color: var(--accent); }
 .prose code { font-size: .9em; }
+/* Setup snippets on /connect (connect.html): scroll inside the box on a phone
+   rather than pushing the page sideways. */
+.prose pre { overflow-x: auto; max-width: 100%; margin: .5rem 0 1rem; padding: .7rem .9rem;
+             background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
+             font-size: .85rem; line-height: 1.45; }
+.prose pre code { font-size: inherit; white-space: pre; }
+.prose code { overflow-wrap: anywhere; }
+.prose a.btn-primary { color: var(--bg); text-decoration: none; }
 
 /* ── Site footer: links every crawler can follow (base.html) ──────────────── */
 .site-foot { border-top: 1px solid var(--border, rgba(127,127,127,.25)); margin-top: 3rem;

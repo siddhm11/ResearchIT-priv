@@ -167,6 +167,36 @@ async def ai_history_dashboard(request: Request):
     return templates.TemplateResponse(request, "admin_history.html", {**data, "active": "history"})
 
 
+def agent_usage(days: dict[str, dict[str, int]]) -> dict:
+    """The agent API's use from ops_daily (app/agent_api.py, app/mcp_server.py):
+    calls per tool and outcome, which apps connected over MCP, and the user
+    agents that called. Our own scripts (researchit-*) are counted apart."""
+    from collections import Counter
+    week = sorted(days)[-7:]
+    tools: dict[tuple[str, str], Counter] = {}
+    clients, apps = Counter(), Counter()
+    for day, metrics in days.items():
+        for k, n in metrics.items():
+            parts = k.split(":")
+            if parts[0] == "agent" and len(parts) == 4:
+                row = tools.setdefault((parts[1], parts[2]), Counter())
+                row["month"] += n or 0
+                row["week"] += (n or 0) if day in week else 0
+                row["ok" if parts[3] == "ok" else "other"] += n or 0
+                if parts[3] != "ok":
+                    row["why:" + parts[3]] += n or 0
+            elif parts[0] == "agent_client" and len(parts) == 2:
+                clients[parts[1]] += n or 0
+            elif parts[0] == "mcp_init" and len(parts) == 2:
+                apps[parts[1]] += n or 0
+    rows = [{"surface": s, "tool": t, "week": c["week"], "month": c["month"], "ok": c["ok"],
+             "failed": ", ".join(f"{k[4:]} {v}" for k, v in c.most_common() if k.startswith("why:"))}
+            for (s, t), c in sorted(tools.items(), key=lambda x: -x[1]["month"])]
+    ours = sum(n for name, n in clients.items() if name.startswith("researchit"))
+    return {"tools": rows, "clients": [{"name": k, "n": v} for k, v in clients.most_common(12)],
+            "apps": [{"name": k, "n": v} for k, v in apps.most_common(12)], "ours": ours}
+
+
 @router.get("/admin/visibility", response_class=HTMLResponse)
 async def visibility_dashboard(request: Request):
     if not _owner(request):
@@ -180,6 +210,7 @@ async def visibility_dashboard(request: Request):
                 unconfirmed[k[12:]] = unconfirmed.get(k[12:], 0) + (n or 0)
     data["silent"] = visitor_check.report()
     data["unconfirmed"] = unconfirmed
+    data["agents"] = agent_usage(await ops_digest.last_days(28))
     chart = bars([{"label": _day_label(d["day"]), "values": d["values"]} for d in data["days"]],
                  [(k, label) for k, label in visibility.CLASSES], unit="fetches")
     return templates.TemplateResponse(request, "admin_visibility.html", {

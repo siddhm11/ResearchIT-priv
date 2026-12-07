@@ -65,6 +65,37 @@ async def about(request: Request):
     })
 
 
+def install_links(mcp_url: str) -> dict[str, str]:
+    """Ready-made config for each MCP client, built from the one public URL."""
+    import base64
+    import json
+    cursor_cfg = base64.b64encode(json.dumps({"url": mcp_url}, separators=(",", ":")).encode()).decode()
+    return {
+        "cursor_link": f"cursor://anysphere.cursor-deeplink/mcp/install?name=researchit&config={cursor_cfg}",
+        "cursor_json": json.dumps({"mcpServers": {"researchit": {"url": mcp_url}}}, indent=2),
+        "vscode_json": json.dumps({"servers": {"researchit": {"type": "http", "url": mcp_url}}}, indent=2),
+        "claude_code": f"claude mcp add --transport http researchit {mcp_url}",
+    }
+
+
+@router.get("/connect", response_class=HTMLResponse)
+async def connect(request: Request):
+    """How to add ResearchIT to an AI assistant or editor (MCP, no key).
+    Also the documentation page that MCP directory listings point to."""
+    from app import agent_api
+    facts = _facts()
+    mcp_url = config.PUBLIC_URL + "/mcp"
+    return templates.TemplateResponse(request, "connect.html", {
+        "facts": facts, "mcp_url": mcp_url, "public_url": config.PUBLIC_URL, "contact_url": config.CONTACT_URL,
+        "limits": {"search_min": agent_api.SEARCH_PER_MIN, "search_day": agent_api.SEARCH_PER_DAY,
+                   "calls_min": agent_api.CALLS_PER_MIN},
+        **install_links(mcp_url),
+        "og_title": "Add ResearchIT to Claude, ChatGPT, Cursor or VS Code",
+        "og_description": (f"Free arXiv search for AI assistants: {facts['corpus']} papers by meaning, similar "
+                           "papers, rising topics and reading lists. One MCP URL, no key, no account."),
+    })
+
+
 @router.get("/privacy", response_class=HTMLResponse)
 async def privacy(request: Request):
     return templates.TemplateResponse(request, "privacy.html", {

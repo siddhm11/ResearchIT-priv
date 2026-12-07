@@ -203,11 +203,54 @@ def _build():
 _handler = _build().routes[0].endpoint
 
 
+INIT_PEEK_BYTES = 8192
+
+
+def note_client(body: bytes) -> str | None:
+    """Count which app connected, from an `initialize` request's clientInfo.
+
+    Tool calls carry only a user agent, which hosted apps share or leave
+    generic; the handshake names the app (Claude, Cursor, VS Code...). Counted
+    as `mcp_init:<client>` in ops_daily, never with an address. Never raises."""
+    import json
+    try:
+        msg = json.loads(body or b"null")
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(msg, dict) or msg.get("method") != "initialize":
+        return None
+    info = (msg.get("params") or {}).get("clientInfo") or {}
+    name = agent_api.client_name(str(info.get("name") or "") if isinstance(info, dict) else "")
+    from app import ops_digest
+    ops_digest.count(f"mcp_init:{name}")
+    return name
+
+
 class Endpoint:
-    """The ASGI handler the app's /mcp routes point at; follows the latest build."""
+    """The ASGI handler the app's /mcp routes point at; follows the latest build.
+
+    Keeps a copy of a small POST body as the SDK reads it, to count which app
+    connected (note_client). The SDK still gets every message unchanged."""
 
     async def __call__(self, scope, receive, send):
-        await _handler(scope, receive, send)
+        if scope.get("type") != "http" or scope.get("method") != "POST":
+            await _handler(scope, receive, send)
+            return
+        seen: list[bytes] = []
+        size = 0
+
+        async def peek():
+            nonlocal size
+            message = await receive()
+            if message.get("type") == "http.request" and size <= INIT_PEEK_BYTES:
+                chunk = message.get("body", b"")
+                size += len(chunk)
+                seen.append(chunk)
+            return message
+
+        await _handler(scope, peek, send)
+        if seen and size <= INIT_PEEK_BYTES:
+            note_client(b"".join(seen))
 
 
 @asynccontextmanager
