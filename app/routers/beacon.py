@@ -14,6 +14,10 @@ day, where they came from (a group such as search:google, never an address)
 and the type of page they landed on. Crawlers, our own scripts and requests
 without a reader cookie are ignored. Always 204: a beacon has no reader to
 answer.
+
+The first "view" from a browser that is not automated also sets the cookie
+that marks it as one whose script runs (app/visitor_check.py), and catches up
+the work a paper page held back until then: its history row and arXiv fetches.
 """
 from __future__ import annotations
 
@@ -22,7 +26,7 @@ import json
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
-from app import analytics, bots, config, features
+from app import analytics, bots, config, features, visitor_check
 
 router = APIRouter()
 MAX_BODY = 2048
@@ -41,7 +45,16 @@ async def beacon(request: Request) -> Response:
         data = json.loads(body or b"{}")
     except (ValueError, UnicodeDecodeError):
         return done
-    if isinstance(data, dict):
-        analytics.record_beacon(user_id, features.has_preview(request), data,
-                                request.headers.get("host") or "")
+    if not isinstance(data, dict):
+        return done
+    counted = analytics.record_beacon(user_id, features.has_preview(request), data,
+                                      request.headers.get("host") or "")
+    if counted in ("human", "automated"):
+        visitor_check.note_beacon(request)
+    if counted == "human" and not visitor_check.confirmed(request):
+        # The first page this browser's script ran on: from now on it is a
+        # reader (app/visitor_check.py), and that page's held-back work runs.
+        visitor_check.mark(done)
+        from app.routers import events, paper
+        events._spawn(paper.first_confirmed_view(user_id, str(data.get("p") or "")[:200]))
     return done

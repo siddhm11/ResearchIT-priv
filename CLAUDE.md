@@ -2,7 +2,7 @@
 
 > **Read this file first, every session, before touching anything else.** This file tells you which docs to trust, in what order, and the non-negotiable rules for this codebase. If you skip this file you will produce code that contradicts months of architectural research.
 >
-> **Last updated**: 2026-12-05
+> **Last updated**: 2026-12-07
 
 ---
 
@@ -228,7 +228,7 @@ Card saves, passes and clicks also carry `layout` (`list` or `grid2`); split any
 
 The front page's week cards are a ranked surface too (`policy_id = welcome_top_v1`, logged to `feed_exposures`).
 
-**Crawlers are not readers** (doc 06, 2026-11-24). `app/bots.py` classes every request; a bot gets the same HTML but no cookie, reader state, click, view or exposure row, and never causes a model call. Any new public route that sets a cookie, writes an interaction or exposure, or calls a model must check `bots.is_bot(request)` first. **The agent API (`/v1`, `/mcp`; `app/agent_api.py`) is the one exception for local inference:** its `search` runs BGE-M3 and the cross-encoder behind a gate that gives way to readers, but it never causes a Groq call, never writes reader tables, never sets a cookie, never writes the reader search cache, and its links carry no `qid` (doc 06, 2026-12-05). A person's first visit to a public ranked page gets a reader id on that response so its exposures are written.
+**Crawlers are not readers** (doc 06, 2026-11-24). `app/bots.py` classes every request; a bot gets the same HTML but no cookie, reader state, click, view or exposure row, and never causes a model call. Any new public route that sets a cookie, writes an interaction or exposure, or calls a model must check `bots.is_bot(request)` first. **The agent API (`/v1`, `/mcp`; `app/agent_api.py`) is the one exception for local inference:** its `search` runs BGE-M3 and the cross-encoder behind a gate that gives way to readers, but it never causes a Groq call, never writes reader tables, never sets a cookie, never writes the reader search cache, and its links carry no `qid` (doc 06, 2026-12-05). A person's first visit to a public ranked page gets a reader id on that response so its exposures are written. **A cookie is not a reader either** (doc 06, 2026-12-07): until a browser's page script has sent the beacon (`rit_js` cookie, `app/visitor_check.py`), a paper page queues no arXiv fetch and writes no view or reader-day row; the beacon catches them up. Dashboards count only confirmed browsers.
 
 **When adding a new recommendation tier or call path**, always include these three fields in the `paper_tags` dict. The round-trip is: `recommendations.py` → paper dict → `action_buttons.html` `hx-vals` → `events.py` Form params → `db.log_interaction()`.
 
@@ -512,4 +512,4 @@ If a topic is too large for a 06 changelog entry, create `docs/research/07-[topi
 
 ---
 
-*Last updated: 2026-12-05. Update this date when CLAUDE.md changes.*
+*Last updated: 2026-12-07. Update this date when CLAUDE.md changes.*

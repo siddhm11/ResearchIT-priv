@@ -20,7 +20,7 @@ import aiosqlite
 import httpx
 import pytest
 
-from app import analytics, bots, config, db, groq_svc, ops_digest, qdrant_svc, turso_svc
+from app import analytics, bots, config, db, groq_svc, ops_digest, qdrant_svc, turso_svc, visitor_check
 from app import trending_shelf as ts
 from app.main import app
 
@@ -362,7 +362,13 @@ async def test_a_crawler_never_queues_arxiv_fetches(monkeypatch):
     async with client(GPTBOT) as c:
         await c.get(f"/p/{PID}")
     assert queued == []
+    # A browser whose script has never run (a crawler that hides what it is)
+    # waits too; one that has, gets them (app/visitor_check.py).
     async with client(SAFARI) as c:
+        await c.get(f"/p/{PID}")
+    assert queued == []
+    async with client(SAFARI) as c:
+        c.cookies.set(visitor_check.COOKIE, "1", domain="test.local")
         await c.get(f"/p/{PID}")
     assert ("source", PID) in queued
 

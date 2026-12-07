@@ -16,6 +16,9 @@ def fresh(tmp_path, monkeypatch):
     asyncio.run(db.init_db())
     ops_digest._counts.clear()
     ops_digest.recent.clear()
+    # Timings other tests recorded (on CI, searches without the models take
+    # ~20 s) must not reach this one's percentiles.
+    monkeypatch.setattr(runtime_stats, "_buffers", {})
     return path
 
 

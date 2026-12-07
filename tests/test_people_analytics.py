@@ -76,7 +76,9 @@ def test_people_report_counts_people_and_reconciles(db):
                       ("tester", {"k": "view", "p": "/", "r": "", "wd": 1})]:
         analytics.record_beacon(uid, False, data, HOST)
     analytics.record_beacon("person", False, {"k": "leave", "s": 45}, HOST)
-    analytics.count_reader("silent", "pages")                       # a browser that never reported in
+    # A browser that never reported in: held in memory, never written (it is
+    # dropped after analytics.HOLD_S; app/visitor_check.py), so not in recon.
+    analytics.count_reader("silent", "pages")
     analytics.record_beacon("me", True, {"k": "view", "p": "/", "r": ""}, HOST)   # the owner
     asyncio.run(analytics.flush_readers())
     rep = asyncio.run(analytics.people_report())
@@ -84,7 +86,7 @@ def test_people_report_counts_people_and_reconciles(db):
     assert rep["totals"]["people"] == 1 and rep["totals"]["engaged"] == 1
     assert rep["sources"] == [{"source": "search:bing", "people": 1, "engaged": 1}]
     assert rep["landings"] == [{"page": "home", "people": 1}]
-    assert rep["recon"] == {"browsers": 4, "owner": 1, "automated": 1, "people": 1, "unverified": 1,
+    assert rep["recon"] == {"browsers": 3, "owner": 1, "automated": 1, "people": 1, "unverified": 0,
                             "bot_fetches": 0, "synthetic": 0}
     assert rep["days"][-1]["people"] == 1 and rep["days"][-1]["new"] == 1
     assert asyncio.run(analytics.people_report(include_owner=True))["windows"]["today"] == 2

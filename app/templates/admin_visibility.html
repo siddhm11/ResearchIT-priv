@@ -66,6 +66,34 @@
     {% else %}<p class="ai-empty">No visits from AI answers recorded yet.</p>{% endif %}
   </section>
 
+  <section class="ai-sec" aria-labelledby="v-silent-h">
+    <h2 id="v-silent-h">Browsers that never run the page's script</h2>
+    <p class="ai-sub">A person's browser runs the page's script, which reports in a moment after the page shows.
+      A visitor that claims to be a browser but almost never does is a crawler in disguise. Counted in memory
+      since {{ silent.since or "the last restart" }} (a restart clears it): {{ silent.pages | commafy }} pages,
+      {{ silent.beacons | commafy }} reported in. A network is an address cut to /24 (IPv4) or /48 (IPv6).
+      Pages are only listed below once a group has 20 with almost no reports.</p>
+    {% for kind, label in (("ua", "Claimed browser (User-Agent)"), ("net", "Network")) %}
+    {% set rows = silent[kind].silent %}
+    {% if rows %}
+    <div class="ai-table-wrap">
+      <table class="ai-table">
+        <caption class="ai-caption">{{ label }}, most pages first</caption>
+        <thead><tr><th scope="col">{{ label }}</th><th scope="col">Pages</th><th scope="col">Ran the script</th></tr></thead>
+        <tbody>
+          {% for r in rows %}<tr><th scope="row"><code>{{ r.key }}</code></th><td>{{ r.pages | commafy }}</td><td>{{ r.beacons | commafy }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    {% endfor %}
+    {% if not silent.ua.silent and not silent.net.silent %}<p class="ai-empty">None so far.</p>{% endif %}
+    {% if unconfirmed %}
+    <p class="ai-sub">Not counted as readers, 7 days: {{ unconfirmed.browsers | commafy }} browsers, {{ unconfirmed.pages | commafy }}
+      pages, {{ unconfirmed.opens | commafy }} papers opened, {{ unconfirmed.searches | commafy }} searches.</p>
+    {% endif %}
+  </section>
+
   {% if errors or indexnow %}
   <section class="ai-sec" aria-labelledby="v-err-h">
     <h2 id="v-err-h">Errors and pings, 28 days</h2>

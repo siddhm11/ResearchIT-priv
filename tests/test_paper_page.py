@@ -342,6 +342,9 @@ def test_opening_a_paper_schedules_its_arxiv_page_without_waiting(monkeypatch):
     meta, search = _client_with()
     with meta, search:
         with TestClient(app) as c:
+            # A browser whose script has run (app/visitor_check.py); one that
+            # never has waits for its first beacon (tests/test_visitor_check.py).
+            c.cookies.set("rit_js", "1")
             assert c.get("/p/1706.03762").status_code == 200
     assert scheduled == ["1706.03762"]
 

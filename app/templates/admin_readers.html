@@ -139,7 +139,9 @@
 
   <header class="ai-head">
     <h2>Raw browser counts</h2>
-    <p class="ai-sub">A reader is a browser: there are no accounts. {{ "Your own use is included." if include_owner else "Your own use is left out." }}
+    <p class="ai-sub">A reader is a browser: there are no accounts. Only browsers that ran the page's script are
+      counted{% if verified_since %} from {{ verified_since }}{% endif %}; a crawler posing as a browser is not a reader.
+      {{ "Your own use is included." if include_owner else "Your own use is left out." }}
       {% if tracked_since %}Visits, searches and questions are counted from {{ tracked_since }}; before that only saves,
       passes and opened papers were recorded.{% else %}Visits, searches and questions are counted from today.{% endif %}</p>
   </header>

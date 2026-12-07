@@ -9,7 +9,7 @@ import aiosqlite
 import pytest
 from fastapi.testclient import TestClient
 
-from app import analytics, config, hybrid_search_svc, turso_svc
+from app import analytics, config, hybrid_search_svc, turso_svc, visitor_check
 
 
 async def rows(sql, *args):
@@ -52,7 +52,7 @@ async def test_speed_sets_searches_after_a_quiet_spell_and_a_restart_apart():
         await analytics.log_search("q", "q", 10, "hybrid", None, total, False,
                                    {"encode_time_ms": encode, "bge_rerank_time_ms": rerank, "gap_s": gap})
     await analytics.log_search("q", "q", 10, "hybrid", None, 2, False, None)      # cached: no stage times
-    report = await analytics.searches_report(include_owner=True)
+    report = await analytics.searches_report(include_owner=True, include_unconfirmed=True)
     every, quiet, restart = report["speed"]
     assert (every["searches"], quiet["searches"], restart["searches"]) == (4, 1, 1)
     assert quiet["encode"] == {"p50": 3839, "p95": 3839} and quiet["total"]["p50"] == 9151
@@ -63,7 +63,8 @@ async def test_speed_sets_searches_after_a_quiet_spell_and_a_restart_apart():
 def test_the_stage_times_replicate_and_are_added_remotely():
     from app import turso_sync
     new = list(analytics.STAGES)
-    assert turso_sync.TABLES["search_log"]["cols"][-len(new):] == new
+    cols = turso_sync.TABLES["search_log"]["cols"]
+    assert cols[cols.index(new[0]):cols.index(new[0]) + len(new)] == new
     ddl = next(d for d in turso_sync.REMOTE_DDL if "TABLE IF NOT EXISTS search_log" in d)
     assert all(c in ddl for c in new)
     assert {("search_log", c) for c in new} <= {(t, c) for t, c, _ in turso_sync.REMOTE_COLUMNS}
@@ -197,7 +198,7 @@ def readers(monkeypatch):
 
 
 def counts(store, user="reader-1"):
-    return {k: v for k, v in next(v for (d, u), v in store.items() if u == user).items() if k != "owner"}
+    return {k: v for k, v in next(v for (d, u), v in store.items() if u == user).items() if k != "owner" and not k.startswith("_")}
 
 
 def test_each_kind_of_request_counts_as_what_it_was(readers):
@@ -234,10 +235,10 @@ def test_the_owners_browser_is_marked(readers):
 
 
 async def test_counts_add_up_in_one_row_per_reader_and_day(readers):
-    analytics.count_reader("reader-1", "searches", n=2)
-    analytics.count_reader("reader-2", "saves")
+    analytics.count_reader("reader-1", "searches", n=2, confirmed=True)
+    analytics.count_reader("reader-2", "saves", confirmed=True)
     await analytics.flush_readers()
-    analytics.count_reader("reader-1", "searches")
+    analytics.count_reader("reader-1", "searches", confirmed=True)
     analytics.count_reader("reader-1", "opens", owner=True)
     await analytics.flush_readers()
     assert await rows("SELECT user_id, owner, searches, opens, saves FROM reader_days ORDER BY user_id") == [
@@ -245,7 +246,7 @@ async def test_counts_add_up_in_one_row_per_reader_and_day(readers):
 
 
 async def test_reader_counts_survive_a_failed_write(readers, monkeypatch):
-    analytics.count_reader("reader-1", "asks")
+    analytics.count_reader("reader-1", "asks", confirmed=True)
     monkeypatch.setattr(config, "DB_PATH", "/nonexistent/dir/x.db")
     await analytics.flush_readers()
     assert analytics._readers[(analytics._today(), "reader-1")]["asks"] == 1
@@ -255,6 +256,7 @@ def test_real_requests_are_counted_through_the_middleware(readers):
     from app.main import app
     with TestClient(app) as c:
         c.cookies.set(config.COOKIE_NAME, "reader-9")
+        c.cookies.set(visitor_check.COOKIE, "1")         # its script has run before
         c.get("/collections")
     # Shutting the app down writes the counts.
     assert asyncio.run(rows("SELECT pages, owner FROM reader_days WHERE user_id = 'reader-9'")) == [(1, 0)]

@@ -19,6 +19,12 @@
     <h1>Searches</h1>
     <p class="ai-sub">Last 30 days. {{ "Your own searches are included." if include_owner else "Your own searches are left out." }}
       What people typed is kept {{ retention_days }} days and never shown against a reader.</p>
+    <p class="ai-sub">{% if include_unconfirmed %}Every search is shown, including ones from browsers that never ran
+      the page's script (crawlers, and everything before {{ checked_since or "today" }}, when this was first checked).
+      <a href="?me={{ 1 if include_owner else 0 }}&amp;all=0">Count only real browsers</a>
+      {% else %}Only searches from browsers that ran the page's script are counted{% if checked_since %}, from
+      {{ checked_since }}{% endif %}: a crawler posing as a browser is not someone searching.
+      <a href="?me={{ 1 if include_owner else 0 }}&amp;all=1">Show every search</a>{% endif %}</p>
   </header>
 
   <section class="ai-kpis" aria-label="Searches at a glance">
