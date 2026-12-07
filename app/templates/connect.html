@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{#
+  /connect (app/routers/pages.py): how to add ResearchIT to an AI assistant or
+  editor. The documentation page MCP directory listings point to. Every number
+  comes from the code (corpus size, agent limits), never typed in. Each example
+  question exercises one tool in app/mcp_server.py.
+#}
+{% block title %}Add ResearchIT to Claude, ChatGPT, Cursor or VS Code — free arXiv search for AI agents{% endblock %}
+{% block content %}
+<div class="wrap wrap--wide page-col prose-page">
+  <header class="issue">
+    <div class="issue-kicker">For AI assistants</div>
+    <h1 class="issue-title">Give your AI assistant arXiv search.</h1>
+    <p class="muted hn-dek">One address, no key, no account: <code>{{ mcp_url }}</code></p>
+  </header>
+
+  <section class="prose">
+    <p>ResearchIT is a free MCP server that lets Claude, ChatGPT, Cursor, VS Code and other assistants search {{ facts.corpus }} arXiv papers by meaning, read a paper's abstract, find papers like one you know, see which research topics are rising, and open curated reading lists. It is read-only, needs no sign-in, and keeps no record of what you ask.</p>
+
+    <h2 id="claude">Claude</h2>
+    <p>In Claude (web, desktop or mobile), open <b>Settings → Connectors</b>, choose <b>Add custom connector</b>, name it ResearchIT and paste <code>{{ mcp_url }}</code> as the URL. Leave authentication empty.</p>
+
+    <h2 id="claude-code">Claude Code</h2>
+    <pre><code>{{ claude_code }}</code></pre>
+
+    <h2 id="chatgpt">ChatGPT</h2>
+    <p>On plans that offer developer mode, turn it on in ChatGPT's settings (under Apps or Connectors, then Advanced), create a connector with the URL <code>{{ mcp_url }}</code> and choose no authentication.</p>
+
+    <h2 id="cursor">Cursor</h2>
+    <p><a class="btn btn-primary" href="{{ cursor_link }}" rel="nofollow">Add to Cursor</a> opens Cursor and asks you to confirm. Or add this to <code>~/.cursor/mcp.json</code>:</p>
+    <pre><code>{{ cursor_json }}</code></pre>
+
+    <h2 id="vscode">VS Code</h2>
+    <p>Add this to <code>.vscode/mcp.json</code> in your project, or run <b>MCP: Add Server</b> from the command palette and choose HTTP:</p>
+    <pre><code>{{ vscode_json }}</code></pre>
+
+    <h2 id="other">Any other MCP client</h2>
+    <p>Streamable HTTP at <code>{{ mcp_url }}</code>, no authentication. Without MCP, the same tools answer as JSON at <a href="/v1"><code>/v1</code></a> (<a href="/openapi.json">OpenAPI</a>, <a href="/llms.txt">llms.txt</a>).</p>
+
+    <h2 id="ask">What to ask it</h2>
+    <ul>
+      <li>"Find recent papers on test-time compute for LLM agents."</li>
+      <li>"What older work is closest to 'Attention Is All You Need'? Only papers before 2017."</li>
+      <li>"Which AI research topics are rising this month?"</li>
+      <li>"Which arXiv papers has Hacker News kept discussing for years?"</li>
+      <li>"Give me a reading list on retrieval-augmented generation."</li>
+    </ul>
+
+    <h2 id="tools">The six tools</h2>
+    <ul>
+      <li><b>search</b>: papers for a topic or question, found by meaning and by keyword, then re-ranked. Use the field's own terms.</li>
+      <li><b>fetch</b>: one paper's full abstract, authors, dates and links.</li>
+      <li><b>similar_papers</b>: the papers closest in meaning to one paper, optionally only before or after a year.</li>
+      <li><b>topic_trends</b>: research topics rising or cooling in Hugging Face's Daily Papers, tested against chance.</li>
+      <li><b>hn_lasting</b>: the arXiv papers Hacker News kept linking to for years.</li>
+      <li><b>reading_list</b>: hand-picked reading lists, each paper with a note on why it matters.</li>
+    </ul>
+
+    <h2 id="limits">What to expect</h2>
+    <ul>
+      <li>Titles, abstracts and metadata, not PDFs. New papers are added every night.</li>
+      <li>A search takes a few seconds. People reading the site come first, so at busy moments a search waits or answers "busy, try again shortly".</li>
+      <li>Up to {{ limits.search_min }} searches a minute and {{ limits.search_day | commafy }} a day from one address; other calls up to {{ limits.calls_min }} a minute.</li>
+      <li>No AI model runs on our side for these tools. Usage is counted per tool, never with your query text or address. See <a href="/privacy">Privacy</a>.</li>
+    </ul>
+    <p>Something wrong or missing? <a href="{{ contact_url }}" rel="noopener">Tell us</a>.</p>
+  </section>
+</div>
+{% endblock %}

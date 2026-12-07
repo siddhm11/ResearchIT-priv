@@ -66,6 +66,37 @@
     {% else %}<p class="ai-empty">No visits from AI answers recorded yet.</p>{% endif %}
   </section>
 
+  <section class="ai-sec" aria-labelledby="v-agents-h">
+    <h2 id="v-agents-h">AI agents using the tools, 28 days</h2>
+    <p class="ai-sub">Calls to the MCP server (<code>/mcp</code>) and the JSON API (<code>/v1</code>), per tool, and which apps
+      connected. Counted per tool and app only, never with a query or an address.{% if agents.ours %} Our own scripts
+      (<code>researchit-*</code>) made {{ agents.ours | commafy }} of the calls.{% endif %}</p>
+    {% if agents.tools %}
+    <div class="ai-table-wrap">
+      <table class="ai-table">
+        <thead><tr><th scope="col">Tool</th><th scope="col">7 days</th><th scope="col">28 days</th><th scope="col">Answered</th><th scope="col">Not answered</th></tr></thead>
+        <tbody>
+          {% for r in agents.tools %}<tr><th scope="row">{{ r.tool }} <span class="muted">({{ r.surface }})</span></th><td>{{ r.week | commafy }}</td><td>{{ r.month | commafy }}</td><td>{{ r.ok | commafy }}</td><td>{{ r.failed or "—" }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p class="ai-empty">No agent calls recorded yet.</p>{% endif %}
+    {% if agents.apps or agents.clients %}
+    <div class="ai-table-wrap">
+      <table class="ai-table">
+        <caption class="ai-caption">Who called</caption>
+        <thead><tr><th scope="col">App (MCP handshake)</th><th scope="col">Connections</th><th scope="col">Caller (user agent)</th><th scope="col">Calls</th></tr></thead>
+        <tbody>
+          {% for i in range([agents.apps | length, agents.clients | length] | max) %}
+          {% set a = agents.apps[i] if i < agents.apps | length else none %}{% set c = agents.clients[i] if i < agents.clients | length else none %}
+          <tr><th scope="row">{{ a.name if a else "" }}</th><td>{{ (a.n | commafy) if a else "" }}</td><td>{{ c.name if c else "" }}</td><td>{{ (c.n | commafy) if c else "" }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+
   <section class="ai-sec" aria-labelledby="v-silent-h">
     <h2 id="v-silent-h">Browsers that never run the page's script</h2>
     <p class="ai-sub">A person's browser runs the page's script, which reports in a moment after the page shows.

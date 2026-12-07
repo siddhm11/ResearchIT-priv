@@ -284,6 +284,12 @@ different channel, then retry once.
 
 ## 7. Log
 
+- **2026-12-07** — Phase 5 distribution prep: `/connect` (setup for Claude,
+  ChatGPT, Cursor with a one-click link, VS Code and Claude Code; the docs URL
+  for directory listings), `/mcp/server-card` (SEP-2127) and
+  `/.well-known/ai-catalog.json`, which app connected counted as
+  `mcp_init:<app>`, and an agents section on /admin/visibility. Baseline: no
+  outside agent use yet; not yet in the MCP Registry or the Claude directory.
 - **2026-11-24** — Owner chose to stay on hf.space; Phase 1 rewritten as
   "measure, then decide" (research: Brave indexes hf.space despite the
   header; no evidence a custom domain removes it). Built monthly reports +
