@@ -510,6 +510,8 @@ async def readers_report(days: int = 30, include_owner: bool = False) -> dict:
     (`verified_since`) are counted as they were, having nothing to check."""
     async with aiosqlite.connect(config.DB_PATH) as conn:
         verified_since = (await _all(conn, "SELECT MIN(day) FROM reader_days WHERE human > 0"))[0][0]
+    if verified_since and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(verified_since)):
+        verified_since = None                    # it goes into the SQL text below: a day or nothing
     ran = (f"(COALESCE(human, 0) > 0 OR COALESCE(automated, 0) > 0 OR owner = 1 OR day < '{verified_since}')"
            if verified_since else "1 = 1")          # no beacon yet: nothing to check against
     owner_rd = f"AND {ran}" if include_owner else f"AND owner = 0 AND {ran}"
