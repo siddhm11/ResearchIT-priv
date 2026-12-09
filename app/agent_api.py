@@ -216,6 +216,7 @@ def reset() -> None:
     _minute.clear()
     _day.clear()
     _agent_cache.clear()
+    _labs_cache.clear()
 
 
 def _count(who: Caller, tool: str, outcome: str) -> None:
@@ -509,6 +510,57 @@ async def similar_papers(id: str, limit: int = 10, since_year: int | None = None
     out = {"id": aid, "results": [brief(papers[i], rank=n + 1) for n, i in enumerate(ids) if i in papers]}
     if narrowed and len(out["results"]) < limit:
         out["note"] = f"Only {len(out['results'])} close papers fall in those years."
+    return out
+
+
+# ── arXivLabs panel ──────────────────────────────────────────────────────────
+# What the "ResearchIT" toggle in arXiv's Related Papers tab shows on an
+# abstract page (integrations/arxivlabs/): the closest papers, and the closest
+# from before the paper's own year, so a reader can trace the older work behind
+# it. Plain vector neighbours, no model call. A paper's neighbours change
+# slowly, so one answer is kept a day; arXiv readers who switch the panel on
+# then cost one pair of Qdrant lookups per paper per day.
+
+LABS_LIMIT = 5
+LABS_CACHE_TTL_S = 24 * 3600
+LABS_CACHE_MAX = 5000
+_labs_cache: OrderedDict[str, tuple[float, dict]] = OrderedDict()
+
+
+def labs_link(url: str) -> str:
+    """A link from the panel, marked so its visits count as arXivLabs, not arXiv."""
+    return url + ("&" if "?" in url else "?") + "utm_source=arxivlabs"
+
+
+def _labs_row(p: dict) -> dict:
+    b = brief(p)
+    return {"id": b["id"], "title": b["title"], "url": labs_link(b["url"]),
+            "authors": b["authors"][:3], "more_authors": len(b["authors"]) > 3, "year": _year(p)}
+
+
+async def labs(id: str) -> dict:
+    aid = paper_id(id)
+    hit = _labs_cache.get(aid)
+    if hit and time.monotonic() - hit[0] < LABS_CACHE_TTL_S:
+        _labs_cache.move_to_end(aid)
+        return hit[1]
+    year = _year({"arxiv_id": aid})
+    closest = await similar_papers(aid, limit=LABS_LIMIT)
+    older: dict = {"results": []}
+    if year and year > 1991:
+        try:
+            older = await similar_papers(aid, limit=LABS_LIMIT, before_year=year)
+        except NotFound:
+            pass
+    ids = [r["id"] for r in closest["results"] + older["results"]]
+    papers = await _meta(ids)
+    rows = lambda part: [_labs_row(papers[r["id"]]) for r in part["results"] if r["id"] in papers]
+    out = {"id": aid, "similar": rows(closest), "older": rows(older), "older_than": year,
+           "more_url": labs_link(f"{config.PUBLIC_URL}/p/{aid}"),
+           "about_url": labs_link(f"{config.PUBLIC_URL}/about")}
+    _labs_cache[aid] = (time.monotonic(), out)
+    while len(_labs_cache) > LABS_CACHE_MAX:
+        _labs_cache.popitem(last=False)
     return out
 
 

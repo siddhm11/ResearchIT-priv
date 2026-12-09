@@ -279,3 +279,43 @@ async def test_a_long_question_is_cut_at_a_word_not_refused(world):
     body = r.json()
     assert r.status_code == 200 and len(body["query"]) <= agent_api.QUERY_MAX_CHARS + 1
     assert "cut to its first" in body["note"] and short.status_code == 422
+
+
+# ── arXivLabs panel (/v1/labs; integrations/arxivlabs/) ─────────────────────
+
+async def test_labs_panel_gives_closest_and_older_work_with_cors_and_no_cookie(world, monkeypatch):
+    vecs = AsyncMock(return_value={"2005.11401": np.ones(4, dtype=np.float32)})
+    monkeypatch.setattr(qdrant_svc, "get_paper_vectors", vecs)
+    monkeypatch.setattr(qdrant_svc, "search_by_vector", AsyncMock(return_value=["1810.04805", "1706.03762"]))
+    monkeypatch.setattr(qdrant_svc, "search_by_vector_in_shards",
+                        AsyncMock(return_value=[{"arxiv_id": "1706.03762", "score": 0.8}]))
+    async with client(ua="Mozilla/5.0 Chrome/131", headers={"Origin": "https://arxiv.org"}) as c:
+        r = await c.get("/v1/labs/2005.11401")
+        again = await c.get("/v1/labs/2005.11401v2")
+    d = r.json()
+    assert r.status_code == 200 and r.headers["access-control-allow-origin"] == "*"
+    assert "max-age=86400" in r.headers["cache-control"] and "set-cookie" not in r.headers
+    assert [p["id"] for p in d["similar"]] == ["1810.04805", "1706.03762"]
+    assert [p["id"] for p in d["older"]] == ["1706.03762"] and d["older_than"] == 2020
+    first = d["similar"][0]
+    assert first["url"].endswith("/p/1810.04805?utm_source=arxivlabs") and len(first["authors"]) == 3
+    assert first["more_authors"] is True and first["year"] == 2018
+    assert again.json() == d and vecs.await_count == 2              # the second answer came from the day cache
+    from app import ops_digest
+    assert any(k[1] == "agent:labs:labs:ok" for k in ops_digest._counts)
+
+
+async def test_labs_panel_errors_are_readable_by_the_arxiv_page(world, monkeypatch):
+    monkeypatch.setattr(qdrant_svc, "get_paper_vectors", AsyncMock(return_value={}))
+    async with client(ua="Mozilla/5.0 Chrome/131") as c:
+        missing = await c.get("/v1/labs/2512.99999")
+        bad = await c.get("/v1/labs/not-an-id")
+    assert missing.status_code == 404 and missing.headers["access-control-allow-origin"] == "*"
+    assert "no-store" in missing.headers["cache-control"]
+    assert bad.status_code == 422
+
+
+def test_labs_visits_count_as_arxivlabs_not_arxiv():
+    from app import analytics
+    assert analytics.traffic_source("https://arxiv.org/abs/2005.11401", "arxivlabs", "x.hf.space") == "ref:arxivlabs"
+    assert analytics.traffic_source("https://arxiv.org/abs/2005.11401", None, "x.hf.space") == "ref:arxiv"
