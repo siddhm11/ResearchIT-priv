@@ -169,32 +169,46 @@ async def ai_history_dashboard(request: Request):
 
 def agent_usage(days: dict[str, dict[str, int]]) -> dict:
     """The agent API's use from ops_daily (app/agent_api.py, app/mcp_server.py):
-    calls per tool and outcome, which apps connected over MCP, and the user
-    agents that called. Our own scripts (researchit-*) are counted apart."""
+    calls per tool and outcome; MCP connections split into apps a person uses,
+    directory and scanner bots, and our own checks (agent_api.client_kind);
+    which client made the MCP tool calls; and the connect -> list -> call funnel."""
     from collections import Counter
+    from app.agent_api import client_kind
     week = sorted(days)[-7:]
     tools: dict[tuple[str, str], Counter] = {}
-    clients, apps = Counter(), Counter()
+    clients, inits, callers, methods = Counter(), Counter(), Counter(), Counter()
     for day, metrics in days.items():
         for k, n in metrics.items():
+            n = n or 0
             parts = k.split(":")
             if parts[0] == "agent" and len(parts) == 4:
                 row = tools.setdefault((parts[1], parts[2]), Counter())
-                row["month"] += n or 0
-                row["week"] += (n or 0) if day in week else 0
-                row["ok" if parts[3] == "ok" else "other"] += n or 0
+                row["month"] += n
+                row["week"] += n if day in week else 0
+                row["ok" if parts[3] == "ok" else "other"] += n
                 if parts[3] != "ok":
-                    row["why:" + parts[3]] += n or 0
+                    row["why:" + parts[3]] += n
             elif parts[0] == "agent_client" and len(parts) == 2:
-                clients[parts[1]] += n or 0
+                clients[parts[1]] += n
             elif parts[0] == "mcp_init" and len(parts) == 2:
-                apps[parts[1]] += n or 0
+                inits[parts[1]] += n
+            elif parts[0] == "mcp_tool_client" and len(parts) == 2:
+                callers[parts[1]] += n
+            elif parts[0] == "mcp_method" and len(parts) >= 2:
+                methods[":".join(parts[1:])] += n
     rows = [{"surface": s, "tool": t, "week": c["week"], "month": c["month"], "ok": c["ok"],
              "failed": ", ".join(f"{k[4:]} {v}" for k, v in c.most_common() if k.startswith("why:"))}
             for (s, t), c in sorted(tools.items(), key=lambda x: -x[1]["month"])]
+    kinds = {kind: Counter({k: v for k, v in inits.items() if client_kind(k) == kind})
+             for kind in ("app", "bot", "ours")}
     ours = sum(n for name, n in clients.items() if name.startswith("researchit"))
     return {"tools": rows, "clients": [{"name": k, "n": v} for k, v in clients.most_common(12)],
-            "apps": [{"name": k, "n": v} for k, v in apps.most_common(12)], "ours": ours}
+            "apps": [{"name": k, "n": v} for k, v in kinds["app"].most_common(12)],
+            "bots": {"connections": sum(kinds["bot"].values()), "distinct": len(kinds["bot"]),
+                     "top": [{"name": k, "n": v} for k, v in kinds["bot"].most_common(5)]},
+            "tool_callers": [{"name": k, "n": v, "kind": client_kind(k)} for k, v in callers.most_common(12)],
+            "funnel": {m: methods.get(m, 0) for m in ("initialize", "tools/list", "tools/call")},
+            "ours": ours}
 
 
 @router.get("/admin/visibility", response_class=HTMLResponse)

@@ -284,6 +284,16 @@ different channel, then retry once.
 
 ## 7. Log
 
+- **2026-12-11** — After the MCP Registry listing (8 Dec), 85–112 different
+  directory and scanner bots connect daily (216–645 handshakes) and no app a
+  person uses had connected. Counting now tells them apart
+  (`agent_api.client_kind`), counts the connect → list → call funnel
+  (`mcp_method:*`), which client made each tool call (`mcp_tool_client:*`),
+  SDK-refused calls (as `bad_input`) and refused requests (`mcp_http:*`, never
+  as connections). Anthropic's second outbound range `153.61.208.0/20` joins
+  the shared Claude budget. Instructions and tool descriptions now lead with
+  the words people use (literature search, related work, prior work, papers
+  to cite) and say what the tools do not cover.
 - **2026-12-07** — Phase 5 distribution prep: `/connect` (setup for Claude,
   ChatGPT, Cursor with a one-click link, VS Code and Claude Code; the docs URL
   for directory listings), `/mcp/server-card` (SEP-2127) and
