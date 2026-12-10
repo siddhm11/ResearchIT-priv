@@ -61,7 +61,7 @@
       <li>Titles, abstracts and metadata, not PDFs. New papers are added every night.</li>
       <li>A search takes a few seconds. People reading the site come first, so at busy moments a search waits or answers "busy, try again shortly".</li>
       <li>Up to {{ limits.search_min }} searches a minute and {{ limits.search_day | commafy }} a day from one address; other calls up to {{ limits.calls_min }} a minute.</li>
-      <li>No AI model runs on our side for these tools. Usage is counted per tool, never with your query text or address. See <a href="/privacy">Privacy</a>.</li>
+      <li>No text-generating AI model runs for these tools: search uses our own embedding and re-ranking models only. Usage is counted per tool, never with your query text or address. See <a href="/privacy">Privacy</a>.</li>
     </ul>
     <p>Something wrong or missing? <a href="{{ contact_url }}" rel="noopener">Tell us</a>.</p>
   </section>
