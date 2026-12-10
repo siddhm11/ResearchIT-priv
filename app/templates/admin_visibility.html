@@ -81,15 +81,30 @@
       </table>
     </div>
     {% else %}<p class="ai-empty">No agent calls recorded yet.</p>{% endif %}
-    {% if agents.apps or agents.clients %}
+    <p class="ai-sub">MCP, 28 days: {{ agents.funnel["initialize"] | commafy }} connections,
+      {{ agents.funnel["tools/list"] | commafy }} tool lists, {{ agents.funnel["tools/call"] | commafy }} tool calls.
+      {% if agents.bots.connections %}{{ agents.bots.connections | commafy }} of the connections came from
+      {{ agents.bots.distinct }} directory, scanner and unknown bots{% if agents.bots.top %} (most:
+      {% for b in agents.bots.top %}{{ b.name }} {{ b.n | commafy }}{{ ", " if not loop.last }}{% endfor %}){% endif %}.{% endif %}</p>
     <div class="ai-table-wrap">
       <table class="ai-table">
-        <caption class="ai-caption">Who called</caption>
-        <thead><tr><th scope="col">App (MCP handshake)</th><th scope="col">Connections</th><th scope="col">Caller (user agent)</th><th scope="col">Calls</th></tr></thead>
+        <caption class="ai-caption">Apps a person uses (MCP handshake)</caption>
+        <thead><tr><th scope="col">App</th><th scope="col">Connections</th></tr></thead>
         <tbody>
-          {% for i in range([agents.apps | length, agents.clients | length] | max) %}
-          {% set a = agents.apps[i] if i < agents.apps | length else none %}{% set c = agents.clients[i] if i < agents.clients | length else none %}
-          <tr><th scope="row">{{ a.name if a else "" }}</th><td>{{ (a.n | commafy) if a else "" }}</td><td>{{ c.name if c else "" }}</td><td>{{ (c.n | commafy) if c else "" }}</td></tr>
+          {% for a in agents.apps %}<tr><th scope="row">{{ a.name }}</th><td>{{ a.n | commafy }}</td></tr>
+          {% else %}<tr><td colspan="2">None yet: no Claude, ChatGPT, Cursor or VS Code connection.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if agents.tool_callers or agents.clients %}
+    <div class="ai-table-wrap">
+      <table class="ai-table">
+        <caption class="ai-caption">Who made the calls</caption>
+        <thead><tr><th scope="col">MCP tool calls by client</th><th scope="col">Calls</th><th scope="col">All calls by user agent</th><th scope="col">Calls</th></tr></thead>
+        <tbody>
+          {% for i in range([agents.tool_callers | length, agents.clients | length] | max) %}
+          {% set a = agents.tool_callers[i] if i < agents.tool_callers | length else none %}{% set c = agents.clients[i] if i < agents.clients | length else none %}
+          <tr><th scope="row">{% if a %}{{ a.name }}{% if a.kind != "app" %} <span class="muted">({{ a.kind }})</span>{% endif %}{% endif %}</th><td>{{ (a.n | commafy) if a else "" }}</td><td>{{ c.name if c else "" }}</td><td>{{ (c.n | commafy) if c else "" }}</td></tr>
           {% endfor %}
         </tbody>
       </table>

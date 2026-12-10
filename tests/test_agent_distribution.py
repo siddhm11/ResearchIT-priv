@@ -136,3 +136,88 @@ def test_visibility_page_shows_agent_use(c, monkeypatch):
     ops_digest.count("mcp_init:cursor", 2)
     html = c.get("/admin/visibility?preview=owner-token").text
     assert "AI agents using the tools" in html and "cursor" in html
+
+
+# ── telling apps from bots, and the funnel (2026-12-11) ─────────────────────
+
+@pytest.mark.parametrize("raw,name,kind", [
+    ("claude-ai", "claude", "app"), ("Visual Studio Code", "vscode", "app"),
+    ("cursor-vscode", "cursor", "app"), ("claude-code", "claude-code", "app"),
+    ("codex-mcp-client", "codex", "app"), ("openai-mcp/1.0.0", "chatgpt", "app"),
+    ("mcp4copilot-probe", "mcp4copilot-probe", "bot"), ("posthog-mcp-registry-probe", "posthog-mcp-registry-probe", "bot"),
+    ("glama", "glama", "bot"), ("mcpbeat", "mcpbeat", "bot"),
+    ("researchit-deploy-check", "researchit-deploy-check", "ours"),
+])
+def test_clients_are_named_and_sorted_into_apps_bots_and_ours(raw, name, kind):
+    assert agent_api.client_name(raw) == name and agent_api.client_kind(name) == kind
+
+
+def test_both_of_anthropics_outbound_ranges_share_the_claude_budget():
+    assert agent_api.caller("160.79.104.20", "x", "mcp").broker == "claude"
+    assert agent_api.caller("153.61.208.9", "x", "mcp").broker == "claude"
+    assert agent_api.caller("8.8.8.8", "x", "mcp").broker is None
+
+
+def test_a_bad_id_is_echoed_with_what_to_do_instead():
+    with pytest.raises(agent_api.BadInput) as e:
+        agent_api.paper_id("attention is all you need")
+    assert "'attention is all you need' is not an arXiv id" in e.value.message and "use search" in e.value.message
+
+
+MCP_H = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json",
+         "MCP-Protocol-Version": "2025-11-25", "User-Agent": "node"}
+
+
+def _rpc(c, method, params=None, headers=None):
+    body = {"jsonrpc": "2.0", "id": 1, "method": method}
+    if params is not None:
+        body["params"] = params
+    return c.post("/mcp", headers={**MCP_H, **(headers or {})}, json=body)
+
+
+def _counts(prefix):
+    return {k[1]: n for k, n in ops_digest._counts.items() if k[1].startswith(prefix)}
+
+
+def test_the_funnel_and_the_calling_app_are_counted(c):
+    _init(c, "Visual Studio Code")
+    _rpc(c, "tools/list")
+    _rpc(c, "tools/call", {"name": "fetch", "arguments": {"id": "not an id"},
+                           "_meta": {"io.modelcontextprotocol/clientInfo": {"name": "cursor-vscode"}}})
+    _rpc(c, "tools/call", {"name": "fetch", "arguments": {"id": "still not"}})
+    assert _counts("mcp_method:") == {"mcp_method:initialize": 1, "mcp_method:tools/list": 1,
+                                      "mcp_method:tools/call": 2}
+    assert _counts("mcp_init:") == {"mcp_init:vscode": 1}
+    assert _counts("mcp_tool_client:") == {"mcp_tool_client:cursor": 1, "mcp_tool_client:node": 1}
+    assert _counts("agent:mcp:fetch:") == {"agent:mcp:fetch:bad_input": 2}    # agent_api's own, not doubled
+
+
+def test_calls_the_sdk_refuses_are_counted_as_bad_input(c):
+    _rpc(c, "tools/call", {"name": "fetch", "arguments": {"arxiv_id": "1706.03762"}})   # wrong argument name
+    _rpc(c, "tools/call", {"name": "summarise", "arguments": {}})
+    assert _counts("agent:mcp:") == {"agent:mcp:fetch:bad_input": 1, "agent:mcp:unknown:bad_input": 1}
+
+
+def test_a_refused_handshake_is_not_counted_as_a_connection(c):
+    r = _init_with_host(c, "evil.example")
+    assert r.status_code == 421
+    assert _counts("mcp_init:") == {} and _counts("mcp_http:") == {"mcp_http:421": 1}
+
+
+def _init_with_host(c, host):
+    return c.post("/mcp", headers={**MCP_H, "Host": host},
+                  json={"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                        "params": {"protocolVersion": "2025-11-25", "capabilities": {},
+                                   "clientInfo": {"name": "claude-ai", "version": "1"}}})
+
+
+def test_agent_usage_separates_apps_bots_and_ours():
+    from app.routers.admin import agent_usage
+    u = agent_usage({"2026-12-10": {"mcp_init:claude": 2, "mcp_init:glimind-probe": 76, "mcp_init:mcpbeat": 82,
+                                    "mcp_init:researchit-deploy-check": 1, "mcp_method:initialize": 161,
+                                    "mcp_method:tools/list": 40, "mcp_method:tools/call": 9,
+                                    "mcp_tool_client:claude": 3, "mcp_tool_client:kitscout-free-test": 6}})
+    assert u["apps"] == [{"name": "claude", "n": 2}]
+    assert u["bots"]["connections"] == 158 and u["bots"]["distinct"] == 2 and u["bots"]["top"][0]["name"] == "mcpbeat"
+    assert u["funnel"] == {"initialize": 161, "tools/list": 40, "tools/call": 9}
+    assert {r["name"]: r["kind"] for r in u["tool_callers"]} == {"claude": "app", "kitscout-free-test": "bot"}

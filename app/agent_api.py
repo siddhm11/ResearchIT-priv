@@ -47,7 +47,7 @@ def enabled() -> bool:
 # ── Limits ───────────────────────────────────────────────────────────────────
 # Searches are the costly call (they share the readers' one inference worker);
 # the other tools are memory or Qdrant reads. Hosted clients reach us from one
-# shared range (Claude.ai: Anthropic's 160.79.104.0/21, no end-user address
+# shared range (Claude.ai: Anthropic's outbound 160.79.104.0/21 and 153.61.208.0/20, no end-user address
 # forwarded), so they share one larger "broker" budget instead of one small
 # per-address bucket for every user in the world. The gate below protects the
 # CPU whatever a budget says.
@@ -77,7 +77,7 @@ GATE_WAIT_S = float(os.getenv("AGENT_GATE_WAIT_S", "6"))      # wait this long f
 SEARCH_TIMEOUT_S = float(os.getenv("AGENT_SEARCH_TIMEOUT_S", "20"))
 
 BROKER_NETS = tuple(ipaddress.ip_network(n) for n in
-                    os.getenv("AGENT_BROKER_CIDRS", "160.79.104.0/21").split(",") if n.strip())
+                    os.getenv("AGENT_BROKER_CIDRS", "160.79.104.0/21,153.61.208.0/20").split(",") if n.strip())
 # User agents and MCP clientInfo names of hosted brokers, lowercased.
 _BROKER_NAMES = (("claude-user", "claude"), ("anthropic", "claude"), ("claude-ai", "claude"),
                  ("claudeai", "claude"), ("chatgpt-user", "chatgpt"), ("openai", "chatgpt"))
@@ -132,16 +132,42 @@ class Caller:
         self.key, self.broker, self.client, self.surface = key, broker, client, surface
 
 
+# Directory crawlers, health checkers and scanners name themselves like this
+# ("glimind-probe", "mcpbeat", "posthog-mcp-registry-probe"); after the MCP
+# Registry listing they made nearly every connection. Such a name is kept as
+# it is, never mapped to an app it happens to contain ("mcp4copilot-probe").
+_BOTLIKE = re.compile(r"probe|bot|crawl|scan|check|verif|index|director|registry|catalog|census|survey|"
+                      r"monitor|health|liveness|harness|collector|tracker|snapshot|sync|watch|beat|audit|"
+                      r"grader|enrich|inventory|observ|radar|sentinel|stats|rank|test")
+# Apps a person uses, as client_name labels them.
+APPS = frozenset({"claude", "chatgpt", "cursor", "claude-code", "windsurf", "cline", "vscode", "goose",
+                  "zed", "codex", "copilot", "gemini", "inspector", "continue", "librechat", "raycast"})
+
+
+def client_kind(name: str) -> str:
+    """'ours' (our own checks), 'app' (an app a person uses) or 'bot' (anything else)."""
+    if name.startswith("researchit"):
+        return "ours"
+    return "app" if name in APPS else "bot"
+
+
 def client_name(raw: str | None) -> str:
     """A clientInfo name or user agent, reduced to a short safe label."""
     low = (raw or "").lower()
-    for token, name in _BROKER_NAMES:
-        if token in low:
-            return name
-    for token in ("cursor", "claude-code", "claude code", "windsurf", "cline", "vscode", "goose",
-                  "inspector", "smithery", "langchain", "llamaindex", "python", "node", "curl"):
-        if token in low:
-            return token.replace(" ", "-")
+    botlike = bool(_BOTLIKE.search(low)) and not low.startswith("researchit")
+    if not botlike:
+        for token, name in _BROKER_NAMES:
+            if token in low:
+                return name
+        for token, name in (("visual studio code", "vscode"), ("claude-code", "claude-code"),
+                            ("claude code", "claude-code"), ("cursor", "cursor"), ("windsurf", "windsurf"),
+                            ("cline", "cline"), ("vscode", "vscode"), ("goose", "goose"), ("zed", "zed"),
+                            ("codex", "codex"), ("copilot", "copilot"), ("gemini", "gemini"),
+                            ("inspector", "inspector"), ("librechat", "librechat"), ("raycast", "raycast"),
+                            ("smithery", "smithery"), ("langchain", "langchain"), ("llamaindex", "llamaindex"),
+                            ("python", "python"), ("node", "node"), ("curl", "curl")):
+            if token in low:
+                return name
     label = re.sub(r"[^a-z0-9._-]", "", low.split("/")[0])[:32]
     return label or "other"
 
@@ -322,8 +348,8 @@ def paper_id(raw: str) -> str:
                   r"(\d{4}\.\d{4,5}|[a-z][a-z\-]*(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?(?:\.pdf)?/?$", s,
                   re.IGNORECASE)
     if not m or len(s) > 200:
-        raise BadInput("Not an arXiv id. Pass an id like 1706.03762 or hep-th/9711200, "
-                       "or an arxiv.org link.")
+        raise BadInput(f"'{clean(s, 60)}' is not an arXiv id. Pass an id like 1706.03762 or "
+                       "hep-th/9711200, or an arxiv.org link; to find a paper by its title, use search.")
     return m.group(1)
 
 
@@ -363,7 +389,9 @@ async def _ranked_ids(query: str) -> tuple[list[str], dict, str]:
     deadline = time.monotonic() + GATE_WAIT_S
     while _gate.locked() or compute_pool.pending() > MAX_PENDING:
         if time.monotonic() >= deadline:
-            raise Busy("ResearchIT is busy serving readers. Retry in about 10 s.", retry_after=10)
+            raise Busy("Your request was fine: ResearchIT's search worker is busy with readers right now. "
+                       "Retry this search in about 10 s. fetch and similar_papers do not need the search "
+                       "worker and still work.", retry_after=10)
         await asyncio.sleep(0.25)
     async with _gate:
         try:
@@ -371,8 +399,8 @@ async def _ranked_ids(query: str) -> tuple[list[str], dict, str]:
                 hybrid_search_svc.search(query, limit=25, use_rewrite=False, return_meta=True, kind="agent"),
                 timeout=SEARCH_TIMEOUT_S)
         except asyncio.TimeoutError:
-            raise Busy("The search took too long (the server may be waking up). Retry in 20 s.",
-                       retry_after=20) from None
+            raise Busy("Your request was fine, but the search took too long (the server may be waking "
+                       "up). Retry the same search in about 20 s.", retry_after=20) from None
     ids = [i for i in list(ids) + list(meta.get("more_ids") or []) if i][:_POOL]
     if ids:
         _agent_cache[k] = (time.monotonic() + AGENT_CACHE_TTL_S, ids, {"ce_top": meta.get("ce_top")})
