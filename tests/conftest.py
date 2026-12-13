@@ -115,6 +115,21 @@ def _no_sidecar_warmup():
 
 
 @pytest.fixture(autouse=True, scope="session")
+def _no_starter_warmup():
+    """A booted app searches its own starter list in the background
+    (app/search_start.py); tests of that call run_next() directly."""
+    previous = os.environ.get("SEARCH_STARTERS_WARM")
+    os.environ["SEARCH_STARTERS_WARM"] = "0"
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("SEARCH_STARTERS_WARM", None)
+        else:
+            os.environ["SEARCH_STARTERS_WARM"] = previous
+
+
+@pytest.fixture(autouse=True, scope="session")
 def _disable_rate_limiting():
     """Rate limiting off by default for the suite.
 

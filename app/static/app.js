@@ -478,6 +478,13 @@
     if (box) box.value = new URLSearchParams(location.search).get('q') || '';
   });
 
+  /* The start page's box takes the cursor where there is a keyboard. On a
+     phone it would open the on-screen one over the suggestions below it. */
+  var startBox = document.querySelector('[data-focus-if-keyboard]');
+  if (startBox && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    startBox.focus({ preventScroll: true });
+  }
+
   /* ── Overflow menus ("⋯") and Copy arXiv ID ───────────────────────────
      Used by the redesigned paper page and feed cards. One menu open at a
      time; Escape or a click elsewhere closes it and returns focus to its

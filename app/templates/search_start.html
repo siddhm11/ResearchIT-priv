@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% from "partials/area_art.html" import area_art %}
+
+{% block title %}Search — ResearchIT{% endblock %}
+
+{#
+  /search before a search (app/search_start.py; doc 06, 2026-12-13). Plain
+  links and a plain GET form: the results page (search.html) has its own
+  layout, so nothing here is swapped in place.
+#}
+{% block content %}
+<div class="wrap wrap--wide ss">
+
+  <header class="ss-top">
+    <h1>Find papers</h1>
+    <form class="searchbar ss-bar" action="/search" method="get" role="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+           stroke-linecap="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" />
+      </svg>
+      <input type="search" name="q" id="search-q" placeholder="Search {{ corpus_label() }} papers"
+             aria-label="Search papers" aria-describedby="ss-hint" autocomplete="off" required data-focus-if-keyboard />
+      <button class="btn btn-primary btn-sm" type="submit">Search</button>
+    </form>
+    <p class="ss-hint" id="ss-hint">Ask a question, type part of a title, or paste an arXiv link.</p>
+  </header>
+
+  <section aria-labelledby="ss-fields-h">
+    <header class="ss-h"><h2 id="ss-fields-h">Start from a field</h2><span>Two searches to try in each</span></header>
+    <ul class="ss-fields">
+      {% for key, name, searches in fields %}
+      <li class="ss-field">
+        <span class="ss-art">{{ area_art(key) }}</span>
+        <h3>{{ name }}</h3>
+        {% for q in searches %}<a href="/search?q={{ q | urlencode }}">{{ q }}</a>{% endfor %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  {% if papers %}
+  <section aria-labelledby="ss-week-h">
+    <header class="ss-h">
+      <h2 id="ss-week-h">This week</h2>
+      <span>Most upvoted on Hugging Face{% if window %}, {{ window.label }}{% endif %}</span>
+      <a href="/digest">Your weekly digest →</a>
+    </header>
+    <ol class="ss-week">
+      {% for paper in papers %}
+      {% set href = "/p/" ~ paper.arxiv_id ~ "?" ~ (["qid=" ~ paper.query_id, "sf=" ~ source, "pos=" ~ paper.position,
+           "src=" ~ paper.candidate_source, "prop=" ~ paper.propensity, "pol=" ~ paper.policy_id] | join("&")) %}
+      {% set f = paper.card_figure %}
+      {% set by = paper | byline %}
+      <li class="ss-paper">
+        <a class="tc-fig{% if not f %} is-bare{% endif %}" href="{{ href }}" tabindex="-1" aria-hidden="true">
+          {% if f %}<img src="{{ f.url }}" alt="" loading="lazy" decoding="async">{% endif %}
+          <span class="tc-cover"><span class="tc-cover-name">{{ (paper.title | short_name(0)) or ("▲ " ~ paper.upvotes) }}</span></span>
+        </a>
+        <div class="ss-paper-b">
+          <a class="ss-t" href="{{ href }}">{{ paper.title }}</a>
+          <p class="ss-m">{% if by %}{{ by }} · {% endif %}<span aria-label="{{ paper.upvotes }} upvotes">▲ {{ paper.upvotes }}</span></p>
+          {% if f %}<p class="ss-c">{% if f.label %}{{ f.label }} · {% endif %}{{ f.credit }}</p>{% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% endif %}
+
+  {% if lists %}
+  <section aria-labelledby="ss-lists-h">
+    <header class="ss-h">
+      <h2 id="ss-lists-h">Reading lists</h2>
+      <span>New to a topic? Read these in order</span>
+      <a href="/collections">All {{ n_lists }} lists →</a>
+    </header>
+    <ul class="ss-lists">
+      {% for c in lists %}
+      <li class="ss-list{% if not c.cover %} is-bare{% endif %}">
+        {% if c.cover %}<a class="ss-list-fig" href="/collections/{{ c.slug }}" tabindex="-1" aria-hidden="true"><img src="{{ c.cover.url }}" alt="" loading="lazy" decoding="async"></a>{% endif %}
+        <div>
+          <a class="ss-t" href="/collections/{{ c.slug }}">{{ c.title }}</a>
+          {% if c.line %}<p class="ss-b">{{ c.line }}</p>{% endif %}
+          <p class="ss-m">{{ c.count }} papers, in reading order</p>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+</div>
+{% endblock %}

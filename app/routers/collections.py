@@ -55,6 +55,27 @@ async def _hydrate(arxiv_ids: list[str], state) -> dict[str, dict]:
     return meta
 
 
+async def list_covers(cols: list[dict], request: Request) -> dict[str, list[dict]]:
+    """slug -> the figures of its first papers that can be shown at once.
+
+    From figures already saved (local reads). Lists are ~90 papers in all: a
+    person opening a page with lists on it queues the ones still without a
+    figure, so the covers fill in.
+    """
+    fig_rows = [{"arxiv_id": a["id"]} for c in cols for a in c["anchors"][:8]]
+    await card_data.add_figures(fig_rows, request)
+    from app.routers.figures import is_ready
+    saved_figs = {r["arxiv_id"]: r["card_figure"] for r in fig_rows if r.get("card_figure")}
+    # Only figures that can be served at once: a cover is decoration, and a
+    # thumbnail a deploy wiped would come from arXiv one by one (blank tiles).
+    figs = {aid: f for aid, f in saved_figs.items() if is_ready(f["url"])}
+    if not bots.is_bot(request):
+        await figure_prewarm.queue_shown([r["arxiv_id"] for r in fig_rows if r["arxiv_id"] not in saved_figs])
+        # Read but not made here yet: make them in the background for next time.
+        figure_prewarm.enqueue_ahead([aid for aid in saved_figs if aid not in figs])
+    return {c["slug"]: [figs[a["id"]] for a in c["anchors"][:8] if a["id"] in figs] for c in cols}
+
+
 @router.get("/collections", response_class=HTMLResponse)
 async def collections_index(
     request: Request,
@@ -70,20 +91,7 @@ async def collections_index(
     preview_ids = [a["id"] for c in cols for a in c["anchors"][:3]]
     meta = await turso_svc.fetch_metadata_batch(preview_ids) if preview_ids else {}
 
-    # A strip of up to three figures per list, from figures already saved
-    # (local reads). Lists are ~90 papers in all: a person opening this page
-    # queues the ones still without a figure, so the strip fills in.
-    fig_rows = [{"arxiv_id": a["id"]} for c in cols for a in c["anchors"][:8]]
-    await card_data.add_figures(fig_rows, request)
-    from app.routers.figures import is_ready
-    saved_figs = {r["arxiv_id"]: r["card_figure"] for r in fig_rows if r.get("card_figure")}
-    # Only figures that can be served at once: a strip is decoration, and a
-    # thumbnail a deploy wiped would come from arXiv one by one (blank tiles).
-    figs = {aid: f for aid, f in saved_figs.items() if is_ready(f["url"])}
-    if not bots.is_bot(request):
-        await figure_prewarm.queue_shown([r["arxiv_id"] for r in fig_rows if r["arxiv_id"] not in saved_figs])
-        # Read but not made here yet: make them in the background for next time.
-        figure_prewarm.enqueue_ahead([aid for aid in saved_figs if aid not in figs])
+    covers = await list_covers(cols, request)
 
     view = []
     for c in cols:
@@ -94,7 +102,7 @@ async def collections_index(
         view.append({
             **c,
             "previews": [p for p in previews if p],
-            "covers": [figs[a["id"]] for a in c["anchors"][:8] if a["id"] in figs][:3],
+            "covers": covers[c["slug"]][:3],
             "following": c["slug"] in followed,
         })
 

@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 
-{% block title %}{% if query %}{{ query }} — Search{% else %}Search{% endif %} — ResearchIT{% endblock %}
+{% block title %}{{ query }} — Search — ResearchIT{% endblock %}
 
 {#
   Search deliberately does NOT get the infinite feed. NN/g's guidance is that
   infinite scroll suits "homogeneous items with no particular task or goal in
   mind" and works against users who are trying to find something specific or
   compare items — which is exactly what search is for. Results stay bounded.
+
+  Always rendered with a query; without one, /search is search_start.html.
 #}
 
 {% block content %}
@@ -16,14 +18,14 @@
   live in the rail; each search answer replaces them out of band
   (partials/search_results.html), since they count that search's results.
 #}
-<div class="wrap wrap--wide fx search-page{% if query %} has-query{% endif %}" data-card-grid>
+<div class="wrap wrap--wide fx search-page has-query" data-card-grid>
   <aside class="rail" aria-label="Search options">
     <header class="rail-head">
       <h1 class="rail-title">Find papers</h1>
       <span class="rail-date">{{ corpus_label() }} arXiv papers · matched by meaning and by keywords</span>
     </header>
     <div class="rail-sec" id="search-rail">
-      {%- if query and options %}{% include "partials/search_filters.html" %}{% endif -%}
+      {%- if options %}{% include "partials/search_filters.html" %}{% endif -%}
     </div>
   </aside>
   <section class="fx-main stack stack-4" aria-label="Search">
@@ -39,15 +41,9 @@
     </svg>
     <input type="search" name="q" id="search-q" value="{{ query }}"
            placeholder="Search {{ corpus_label() }} papers…"
-           aria-label="Search papers"
-           {% if not query %}autofocus{% endif %} />
+           aria-label="Search papers" />
     <button class="btn btn-primary btn-sm" type="submit">Search</button>
   </form>
-  {% if not query and examples %}
-    <p class="wl-try"><span>Try</span>
-      {% for q in examples %}<a href="/search?q={{ q | urlencode }}">{{ q }}</a>{% endfor %}
-    </p>
-  {% endif %}
 
   {#
     --block matters: `.skel` widths are percentages, and the default

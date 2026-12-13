@@ -2,7 +2,7 @@
 
 > **Read this file first, every session, before touching anything else.** This file tells you which docs to trust, in what order, and the non-negotiable rules for this codebase. If you skip this file you will produce code that contradicts months of architectural research.
 >
-> **Last updated**: 2026-12-07
+> **Last updated**: 2026-12-13
 
 ---
 
@@ -85,7 +85,7 @@ These are the hard architectural commitments. **Violating any of these is a regr
 
 - **Search uses RRF.** (Different retrievers — dense + sparse — answering the same query. Rank fusion needs no score calibration across retrievers.) **Retained for robustness, not because it measures better** — OpenSearch's BEIR comparison puts RRF 3.86% below tuned score normalization on average and 4.81% below on SciDocs, the closest dataset to this corpus. Do not switch on that evidence alone: normalization only wins *tuned*, and this project has no ground truth to tune against yet. Land the sparse arm and an eval harness first, then settle it on our own data. See the 2026-08-12 entry in doc 06's changelog.
 - **A search with no close match says so** (best cross-encoded probability below `SEARCH_WEAK_MATCH = 0.15`): results stay, the AI overview is skipped (doc 06, 2026-11-17).
-- **Search results are kept in memory for 10 minutes** (`app/search_cache.py`; 2 when a retrieval arm was missing). Callers get copies, so per-reader fields (saved, `query_id`, position) never reach the shared entry. A reader returning to the same cached results keeps their `query_id` and is not logged again (doc 06, 2026-10-21).
+- **Search results are kept in memory for 10 minutes** (`app/search_cache.py`; 2 when a retrieval arm was missing). Callers get copies, so per-reader fields (saved, `query_id`, position) never reach the shared entry. A reader returning to the same cached results keeps their `query_id` and is not logged again (doc 06, 2026-10-21). The start page's sixteen suggested searches (`app/search_start.py`) are the exception: run in the background about once a day, when no reader needs the models, and held up to 26 h (`SEARCH_STARTERS_WARM`; doc 06, 2026-12-13).
 - **Search uses independent FTS5 lexical retrieval by default** when the sidecar is available. Failed BGE encodings must not disable FTS5. Without an FTS index search is dense-only; the Zilliz sparse fallback was removed (doc 06, 2026-11-13). RRF fuses actual available result lists; do not confuse configured backends with successful retrieval. One exception, switch `SEARCH_REWRITE_KEYWORDS`: a query the rewriter changed whose words no single paper contains leaves its own keyword list out (doc 06, 2026-10-23); its dense list and the title boost stay.
 - **Recommendations use importance-weighted quota with a floor.** (Different queries — K medoid queries — over the same user. RRF would let the dominant cluster dominate; quota preserves minor interests.)
 - **Never use RRF to merge multi-medoid recommendation results.** This is the most common mistake to avoid in this codebase.
@@ -226,7 +226,7 @@ Ranked-surface interactions must preserve available **`query_id`**, **`propensit
 
 Card saves, passes and clicks also carry `layout` (`list` or `grid2`); split any position or CTR analysis by it, since two columns change how position relates to attention. Paper titles named in a search overview link to the paper (`app/overview_links.py`, added after escaping, never model markup); those links carry the search's `query_id` and the paper's rank with `sf=search_overview`, so their clicks never pass for result-list clicks.
 
-The front page's week cards are a ranked surface too (`policy_id = welcome_top_v1`, logged to `feed_exposures`).
+The front page's week cards are a ranked surface too (`policy_id = welcome_top_v1`, logged to `feed_exposures`), and so are the ones on `/search` before a search (`search_start_v1`).
 
 **Crawlers are not readers** (doc 06, 2026-11-24). `app/bots.py` classes every request; a bot gets the same HTML but no cookie, reader state, click, view or exposure row, and never causes a model call. Any new public route that sets a cookie, writes an interaction or exposure, or calls a model must check `bots.is_bot(request)` first. **The agent API (`/v1`, `/mcp`; `app/agent_api.py`) is the one exception for local inference:** its `search` runs BGE-M3 and the cross-encoder behind a gate that gives way to readers, but it never causes a Groq call, never writes reader tables, never sets a cookie, never writes the reader search cache, and its links carry no `qid` (doc 06, 2026-12-05). A person's first visit to a public ranked page gets a reader id on that response so its exposures are written. **A cookie is not a reader either** (doc 06, 2026-12-07): until a browser's page script has sent the beacon (`rit_js` cookie, `app/visitor_check.py`), a paper page queues no arXiv fetch and writes no view or reader-day row; the beacon catches them up. Dashboards count only confirmed browsers.
 
@@ -512,4 +512,4 @@ If a topic is too large for a 06 changelog entry, create `docs/research/07-[topi
 
 ---
 
-*Last updated: 2026-12-07. Update this date when CLAUDE.md changes.*
+*Last updated: 2026-12-13. Update this date when CLAUDE.md changes.*

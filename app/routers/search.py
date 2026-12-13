@@ -2,6 +2,7 @@
 Search router — Phase 3 hybrid semantic search.
 
 GET /search?q=<query>
+  – Without a query, the start page (app/search_start.py)
   – Returns full page on normal request
   – Returns partial <div id="search-results"> on HTMX request (hx-target swap)
 
@@ -13,6 +14,7 @@ Phase 3.5: Metadata now fetched from Turso cloud DB (fast, includes citations)
 """
 import os
 import re
+import time
 import uuid
 from fastapi import APIRouter, Request, Cookie
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -177,6 +179,65 @@ def paper_for_query(q: str) -> str | None:
     return m.group(1) if m else None
 
 
+async def run_search(q: str) -> tuple[list[dict], dict]:
+    """One search from scratch: the ranked papers and the search's meta.
+
+    Knows nothing about who asked, so its answer may be cached for everyone
+    (app/search_cache.py). /search and the starter warm-up (app/search_start.py)
+    both use it, so a starter kept ready is exactly what a reader would get.
+    """
+    start_time = time.perf_counter()
+    search_meta: dict = {}
+    papers: list[dict] = []
+    # Hybrid semantic search (BGE-M3 + Qdrant dense + FTS5 keyword + RRF)
+    try:
+        arxiv_ids, search_meta = await hybrid_search_svc.search(
+            q.strip(), limit=ARXIV_MAX_RESULTS, return_meta=True
+        )
+    except Exception as e:
+        print(f"[search] Hybrid search error: {e}")
+        arxiv_ids = []
+
+    if arxiv_ids:
+        # Phase 3.5: Fetch metadata from Turso DB first (fast, ~50ms)
+        t0_meta = time.perf_counter()
+        try:
+            meta = await turso_svc.fetch_metadata_batch(arxiv_ids)
+        except Exception as e:
+            print(f"[search] Turso metadata fetch failed: {e}")
+            meta = {}
+
+        # Fallback: fetch any missing IDs from arXiv API
+        missing = [aid for aid in arxiv_ids if aid not in meta]
+        if missing:
+            try:
+                arxiv_meta = await arxiv_svc.fetch_metadata_batch(missing)
+                meta.update(arxiv_meta)
+            except Exception as e:
+                print(f"[search] arXiv fallback for {len(missing)} IDs failed: {e}")
+
+        search_meta["meta_time_ms"] = int((time.perf_counter() - t0_meta) * 1000)
+
+        # Phase 4.3: Cache to SQLite so dismissal category JOINs work
+        await db.cache_turso_metadata_batch(list(meta.values()))
+
+        # Preserve ranking order from hybrid search
+        papers = [meta[aid] for aid in arxiv_ids if aid in meta]
+
+    if not papers:
+        # Fallback: arXiv keyword API if hybrid returns nothing
+        try:
+            papers = await arxiv_svc.search(q.strip())
+            if papers:
+                search_meta["retrieval_mode"] = "arxiv_keyword"
+        except Exception as e:
+            print(f"[search] arXiv fallback also failed: {e}")
+            papers = []
+
+    search_meta["total_time_ms"] = int((time.perf_counter() - start_time) * 1000)
+    return papers, search_meta
+
+
 @router.get("/search", response_class=HTMLResponse)
 async def search(
     request: Request,
@@ -187,12 +248,19 @@ async def search(
     sort: str = "",
     user_id: str | None = Cookie(default=None, alias=COOKIE_NAME),
 ):
-    import time
     page = max(1, min(page, 5))
     since_year, before_year = parse_published(since)
     since = str(since_year) if since_year else (f"pre{before_year}" if before_year else "")
     area = area if (area in AREAS or _CATEGORY.match(area or "")) and len(area) <= 24 else ""
     sort = sort if sort in SORTS else "relevance"
+    fragment = bool(request.headers.get("HX-Request")) and not request.headers.get("HX-History-Restore-Request")
+    if not q.strip():
+        # Nothing searched yet: the start page, with places to begin. An empty
+        # box submitted over a results page goes there too.
+        if fragment:
+            return Response(status_code=200, headers={"HX-Redirect": "/search"})
+        from app import search_start
+        return await search_start.render(request, user_id)
     named = paper_for_query(q)
     if named:
         target = f"/p/{named}"
@@ -212,73 +280,26 @@ async def search(
     # a person's browser gets first, and an empty answer to the shell's fetch.
     # No cookie, no reader state, no log row, no figure warm-up, no overview.
     bot = bots.is_bot(request)
-    bot_miss = bot and bool(q.strip()) and search_cache.get(q) is None
-    if bot_miss and request.headers.get("HX-Request") and not request.headers.get("HX-History-Restore-Request"):
+    bot_miss = bot and search_cache.get(q) is None
+    if bot_miss and fragment:
         runtime_stats.count("search_bot_skipped")
         return HTMLResponse("")
-    if (q.strip() and (search_shell_on() or bot_miss) and (not request.headers.get("HX-Request") or bot_miss)
+    if ((search_shell_on() or bot_miss) and (not request.headers.get("HX-Request") or bot_miss)
             and search_cache.get(q) is None):
         runtime_stats.count("search_shell")
         return templates.TemplateResponse(request, "search.html", {
             "papers": [], "query": q, "deferred": True, "search_meta": {},
             "deferred_url": str(request.url.path) + ("?" + request.url.query if request.url.query else "")})
     start_time = time.perf_counter()
-    search_meta = {}
-    papers = []
     # A search shown in the last few minutes is served from memory: going back
     # to it, or running it again, costs no encode, no Groq call and no retrieval.
-    cached = search_cache.get(q) if q.strip() else None
+    cached = search_cache.get(q)
     if cached is not None:
         papers, search_meta = cached.copies()
         search_meta["cached"] = True
         search_meta["total_time_ms"] = int((time.perf_counter() - start_time) * 1000)
-    elif q.strip():
-        # Hybrid semantic search (BGE-M3 + Qdrant dense + FTS5 keyword + RRF)
-        try:
-            arxiv_ids, search_meta = await hybrid_search_svc.search(
-                q.strip(), limit=ARXIV_MAX_RESULTS, return_meta=True
-            )
-        except Exception as e:
-            print(f"[search] Hybrid search error: {e}")
-            arxiv_ids = []
-
-        if arxiv_ids:
-            # Phase 3.5: Fetch metadata from Turso DB first (fast, ~50ms)
-            t0_meta = time.perf_counter()
-            try:
-                meta = await turso_svc.fetch_metadata_batch(arxiv_ids)
-            except Exception as e:
-                print(f"[search] Turso metadata fetch failed: {e}")
-                meta = {}
-
-            # Fallback: fetch any missing IDs from arXiv API
-            missing = [aid for aid in arxiv_ids if aid not in meta]
-            if missing:
-                try:
-                    arxiv_meta = await arxiv_svc.fetch_metadata_batch(missing)
-                    meta.update(arxiv_meta)
-                except Exception as e:
-                    print(f"[search] arXiv fallback for {len(missing)} IDs failed: {e}")
-            
-            search_meta["meta_time_ms"] = int((time.perf_counter() - t0_meta) * 1000)
-
-            # Phase 4.3: Cache to SQLite so dismissal category JOINs work
-            await db.cache_turso_metadata_batch(list(meta.values()))
-
-            # Preserve ranking order from hybrid search
-            papers = [meta[aid] for aid in arxiv_ids if aid in meta]
-
-        if not papers and q.strip():
-            # Fallback: arXiv keyword API if hybrid returns nothing
-            try:
-                papers = await arxiv_svc.search(q.strip())
-                if papers:
-                    search_meta["retrieval_mode"] = "arxiv_keyword"
-            except Exception as e:
-                print(f"[search] arXiv fallback also failed: {e}")
-                papers = []
-        
-        search_meta["total_time_ms"] = int((time.perf_counter() - start_time) * 1000)
+    else:
+        papers, search_meta = await run_search(q)
         cached = search_cache.put(q, papers, search_meta)
 
     # Phase 6.5 B1: one query_id per search request for per-feed CTR. A reader
@@ -349,7 +370,7 @@ async def search(
         papers = await card_data.enrich(papers, request)
     if not bot:
         figure_prewarm.enqueue([p["arxiv_id"] for p in papers[:figure_prewarm.SEARCH_TOP] if p.get("arxiv_id")])
-    if q.strip() and repeat_qid is None and page == 1 and not bot:
+    if repeat_qid is None and page == 1 and not bot:
         await analytics.log_search(q, query_id, len(papers), search_meta.get("retrieval_mode") or "hybrid",
                                    search_meta.get("rewritten_query"), search_meta.get("total_time_ms") or 0,
                                    # Our own nightly check is logged as the owner's, so
@@ -374,7 +395,7 @@ async def search(
               # is only rearranging.
               "show_overview": not narrowed and sort == "relevance" and not bot,
               "weak_match": weak_match}
-    if request.headers.get("HX-Request") and not request.headers.get("HX-History-Restore-Request"):
+    if fragment:
         resp = templates.TemplateResponse(
             request,
             "partials/search_more.html" if page > 1 else "partials/search_results.html",
@@ -389,7 +410,6 @@ async def search(
                 "query": q,
                 "has_recs": state.has_enough_for_recs(),
                 "search_meta": search_meta,
-                "examples": _examples(),
                 **paging,
             },
         )
@@ -397,12 +417,6 @@ async def search(
     if not bot:
         resp.set_cookie(COOKIE_NAME, user_id, max_age=COOKIE_MAX_AGE, httponly=True)
     return resp
-
-
-def _examples() -> tuple[str, ...]:
-    """The front page's example searches, offered on an empty search page."""
-    from app.routers.welcome import EXAMPLES
-    return EXAMPLES
 
 
 def ran_here(q: str, arxiv_ids: list[str]) -> bool:

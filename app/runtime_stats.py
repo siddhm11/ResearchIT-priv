@@ -150,7 +150,7 @@ def _reclaim() -> dict:
 
 
 def models() -> dict:
-    from app import config, embed_svc, keep_warm, model_trace, reranker_bge_svc
+    from app import config, embed_svc, keep_warm, model_trace, reranker_bge_svc, search_start
     try:
         import torch
         torch_threads = torch.get_num_threads()
@@ -167,4 +167,5 @@ def models() -> dict:
         "torch_threads": torch_threads,
         "traced": model_trace.status(),
         "keep_warm": keep_warm.status(),
+        "starters": search_start.status(),
     }

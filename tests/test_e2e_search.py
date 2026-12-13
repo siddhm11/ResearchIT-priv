@@ -21,7 +21,8 @@ BASE_URL = os.getenv("E2E_BASE_URL", "http://127.0.0.1:7861").rstrip("/")
 
 def _search_world() -> bool:
     try:
-        req = urllib.request.Request(f"{BASE_URL}/search?q=navigation", headers={"HX-Request": "true"})
+        req = urllib.request.Request(f"{BASE_URL}/search?q=navigation", headers={
+            "HX-Request": "true", "User-Agent": "Mozilla/5.0 Safari/605.1.15"})   # a script gets no search (app/bots.py)
         return "card-thumb" in urllib.request.urlopen(req, timeout=30).read().decode()
     except (urllib.error.URLError, OSError):
         return False
@@ -135,7 +136,7 @@ def test_the_box_alone_names_the_search_through_back_and_forward(browser):
         # htmx sets the title as the swap settles, a moment after the results.
         page.wait_for_function("document.title === 'astra — Search — ResearchIT'")
         assert page.url.endswith("/search?q=astra")
-        assert "astra" not in page.locator("header.issue").inner_text().lower()
+        assert "astra" not in page.locator("header.rail-head").inner_text().lower()
         assert "astra" not in page.locator(".search-meta").first.inner_text().lower()
 
         page.go_back()
@@ -146,5 +147,27 @@ def test_the_box_alone_names_the_search_through_back_and_forward(browser):
         assert page.input_value(box) == "astra"                     # was "navigation"
         assert page.locator("h1").inner_text() == "Find papers"
         assert not page.errors
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_start_page_fits_and_its_searches_open(browser, width):
+    """/search before a search: no sideways scroll of the page, the cursor in
+    the box only where there is a keyboard, and a suggested search one tap away."""
+    ctx = browser.new_context(viewport={"width": width, "height": 844}, has_touch=width < 720, is_mobile=width < 720)
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(f"{BASE_URL}/search", wait_until="networkidle")
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert page.evaluate("document.activeElement.id") == ("search-q" if width >= 720 else "")
+        if width < 720:
+            heights = page.evaluate("Array.from(document.querySelectorAll('.ss-field a')).map(a => a.offsetHeight)")
+            assert min(heights) >= 44
+        page.click("text=LoRA fine-tuning")
+        page.wait_for_url("**/search?q=LoRA*")
+        assert page.input_value("#search-q") == "LoRA fine-tuning" and errors == []
     finally:
         ctx.close()

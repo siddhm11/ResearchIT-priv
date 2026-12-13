@@ -51,11 +51,11 @@ def test_no_page_keeps_an_old_narrow_frame():
     assert left == []
 
 
-def test_search_menus_live_in_the_rail():
+def test_search_menus_live_in_the_rail(monkeypatch):
+    monkeypatch.setenv("SEARCH_SHELL", "1")         # the page alone: no search is run
     with TestClient(app) as c:
-        html = c.get("/search").text
+        html = c.get("/search", params={"q": "navigation"}).text
     assert 'id="search-rail"' in html and '<h1 class="rail-title">Find papers</h1>' in html
-    assert "Try</span>" in html                     # examples on the empty page
 
 
 def test_a_missing_reading_list_lists_the_real_ones():

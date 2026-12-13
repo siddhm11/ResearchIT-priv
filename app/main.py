@@ -114,8 +114,9 @@ async def lifespan(app: FastAPI):
     from app import ops_digest, plain_prewarm
     await ops_digest.start()
     await plain_prewarm.start()
-    from app import indexnow
+    from app import indexnow, search_start
     await indexnow.start()
+    await search_start.start()
     try:
         # The MCP server's task group lives in the app's lifespan: a mounted
         # app's own lifespan would never run (app/mcp_server.py).
@@ -132,7 +133,7 @@ async def lifespan(app: FastAPI):
             ("figure_prewarm", figure_prewarm.stop), ("figure_store", figure_store.stop), ("trending_shelf", trending_shelf.stop),
             ("trending_topics", trending_topics.stop), ("hn_svc", hn_svc.stop),
             ("ai_usage", ai_usage.stop), ("analytics", analytics.stop), ("ops_digest", ops_digest.stop),
-            ("plain_prewarm", plain_prewarm.stop), ("indexnow", indexnow.stop),
+            ("plain_prewarm", plain_prewarm.stop), ("indexnow", indexnow.stop), ("search_start", search_start.stop),
             ("abstract_svc", abstract_svc.stop), ("paper_source_svc", paper_source_svc.stop),
             ("llm_router", llm_router.aclose), ("starter_prewarm", discovery_svc.stop_prewarm),
         ):

@@ -25,11 +25,14 @@ from app.templates_env import corpus_label, templates
 SOURCE = "welcome"
 POLICY = "welcome_top_v1"
 N_PAPERS = 7            # one wide lead card and two rows of three
+# All four are starters the search page keeps ready (app/search_start.py), so a
+# visitor's first search opens without the wait. The four before them (until
+# 2026-12-13) mostly opened on papers with under 60 citations.
 EXAMPLES = (
-    "how do diffusion models generate images",
+    "retrieval augmented generation",
+    "early galaxies seen by James Webb",
+    "graph neural networks survey",
     "LoRA fine-tuning",
-    "dark matter detection",
-    "protein structure prediction",
 )
 
 
