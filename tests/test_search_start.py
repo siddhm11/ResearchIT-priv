@@ -189,6 +189,17 @@ async def test_a_search_missing_an_arm_is_not_kept_for_a_day(world, clock, quiet
     assert search_start.due() == first
 
 
+async def test_our_own_runs_are_not_timed_as_readers_searches(world, clock, quiet):
+    """16 runs a day would otherwise be most of the speed numbers on /healthz/runtime."""
+    first = search_start.STARTERS[0]
+    await search_start.run_next()
+    assert world.await_args.kwargs["kind"] == "starter"
+    search_cache.clear()
+    async with client("reader-1") as c:
+        await c.get("/search", params={"q": first}, headers={"HX-Request": "true"})
+    assert world.await_count == 2 and world.await_args.kwargs["kind"] == "reader"
+
+
 async def test_the_switch_turns_the_loop_off(monkeypatch):
     monkeypatch.setenv("SEARCH_STARTERS_WARM", "0")
     await search_start.start()

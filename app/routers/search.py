@@ -179,12 +179,13 @@ def paper_for_query(q: str) -> str | None:
     return m.group(1) if m else None
 
 
-async def run_search(q: str) -> tuple[list[dict], dict]:
+async def run_search(q: str, kind: str = "reader") -> tuple[list[dict], dict]:
     """One search from scratch: the ranked papers and the search's meta.
 
     Knows nothing about who asked, so its answer may be cached for everyone
     (app/search_cache.py). /search and the starter warm-up (app/search_start.py)
     both use it, so a starter kept ready is exactly what a reader would get.
+    `kind` only says whose timings these are (hybrid_search_svc.search).
     """
     start_time = time.perf_counter()
     search_meta: dict = {}
@@ -192,7 +193,7 @@ async def run_search(q: str) -> tuple[list[dict], dict]:
     # Hybrid semantic search (BGE-M3 + Qdrant dense + FTS5 keyword + RRF)
     try:
         arxiv_ids, search_meta = await hybrid_search_svc.search(
-            q.strip(), limit=ARXIV_MAX_RESULTS, return_meta=True
+            q.strip(), limit=ARXIV_MAX_RESULTS, return_meta=True, kind=kind
         )
     except Exception as e:
         print(f"[search] Hybrid search error: {e}")

@@ -22,7 +22,8 @@ BASE_URL = os.getenv("E2E_BASE_URL", "http://127.0.0.1:7861").rstrip("/")
 
 def _seeded_world() -> bool:
     try:
-        req = urllib.request.Request(f"{BASE_URL}/search?q=navigation", headers={"HX-Request": "true"})
+        req = urllib.request.Request(f"{BASE_URL}/search?q=navigation", headers={
+            "HX-Request": "true", "User-Agent": "Mozilla/5.0 Safari/605.1.15"})   # a script gets no search (app/bots.py)
         return "SatNav" in urllib.request.urlopen(req, timeout=30).read().decode()
     except (urllib.error.URLError, OSError):
         return False

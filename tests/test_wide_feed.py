@@ -281,7 +281,7 @@ def test_the_feed_and_search_queue_what_they_showed(monkeypatch):
         return [{"arxiv_id": "2609.00001", "title": "T", "abstract": "A."},
                 {"arxiv_id": "2609.00002", "title": "T", "abstract": "A."}], False
 
-    async def fake_search(q, limit=20, return_meta=False):
+    async def fake_search(q, limit=20, return_meta=False, kind="reader"):
         return [f"2609.{i:05d}" for i in range(1, 9)], {}
 
     async def meta(ids):

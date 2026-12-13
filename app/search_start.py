@@ -144,7 +144,7 @@ async def run_next() -> str | None:
         return None
     from app.routers.search import run_search
     _attempted[q] = _now()
-    papers, meta = await run_search(q)
+    papers, meta = await run_search(q, kind="starter")
     _state.update(last_at=time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), last_ms=meta.get("total_time_ms"))
     if papers and meta.get("retrieval_mode") == "hybrid":
         search_cache.put(q, papers, meta, ttl=KEEP_S)

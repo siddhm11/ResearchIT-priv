@@ -74,7 +74,7 @@ def test_the_classic_card_is_unchanged_without_a_trend():
 def search_html(meta):
     from app.main import app
 
-    async def fake_search(q, limit=20, return_meta=False):
+    async def fake_search(q, limit=20, return_meta=False, kind="reader"):
         return ["2609.33439", "2609.00002"], dict(meta)
 
     async def details(ids):

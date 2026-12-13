@@ -61,7 +61,7 @@ def search_html(monkeypatch, mode):
     monkeypatch.setenv("FIGURES", "on")
     asyncio.run(save_source())
 
-    async def fake_search(q, limit=20, return_meta=False):
+    async def fake_search(q, limit=20, return_meta=False, kind="reader"):
         return ["2609.31507", "2609.00002"], {}
 
     async def meta(ids):
