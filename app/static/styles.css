@@ -1387,6 +1387,9 @@ body:has([hx-target="#rec-section"].htmx-request) #rec-section { opacity: .45; }
 .feed .card:nth-child(6n + 4) { animation-delay: 78ms; }
 .feed .card:nth-child(6n + 5) { animation-delay: 104ms; }
 .feed .card:nth-child(6n)     { animation-delay: 130ms; }
+/* The entrance rule above is as specific as .card.is-leaving and comes later, so
+   it won: a passed card stayed on screen until its Undo ran out (2026-12-15). */
+.feed .card.is-leaving { animation: card-leave .18s ease forwards; }
 
 /* Save confirmation. Applied by app.js to the swapped-in button, so it fires
    on the act of saving and never on merely rendering an already-saved paper —
@@ -1398,7 +1401,7 @@ body:has([hx-target="#rec-section"].htmx-request) #rec-section { opacity: .45; }
 .btn-saved.just-saved { animation: save-pop .32s cubic-bezier(.2, .8, .3, 1); }
 
 @media (prefers-reduced-motion: reduce) {
-  .feed .card { animation: none; }
+  .feed .card, .feed .card.is-leaving { animation: none; }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -1948,6 +1951,10 @@ a.src:hover { text-decoration: underline; }
   .fx-main .feed > * { grid-column: 1 / -1; margin: 0 0 1rem; }
   .fx-main .feed > .card { grid-column: auto; margin: 0; }
   .fx-main .feed > .card .card-title { font-size: 1.22rem; }
+  /* Loading placeholders get no row span from app.js: let rows fit them, or
+     all of them pile up in the first few 4px rows. */
+  .fx-main .skel-feed { grid-auto-rows: auto; }
+  .fx-main .skel-feed > .skel-card { grid-column: auto; }
 }
 .rail { display: flex; flex-direction: column; gap: 1.1rem; margin-bottom: 1.1rem; min-width: 0; }
 @media (min-width: 900px) { .rail { position: sticky; top: var(--sticky-top); margin-bottom: 0; } }

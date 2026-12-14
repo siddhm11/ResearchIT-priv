@@ -318,8 +318,12 @@
   }
   localDates();
 
-  /* Each appended page brings its own loader, so re-arm after every swap. */
-  document.body.addEventListener('htmx:afterSwap', watchLoader);
+  /* Each appended page brings its own loader, so re-arm after every swap: once
+     it has settled, not on afterSwap. Until then htmx hasn't wired the button
+     and the wide feed's cards have no row spans, so the loader sits near the
+     top of the window; the observer spent its one click on a dead button and
+     the feed stopped at the first page (2026-12-15). */
+  document.body.addEventListener('htmx:afterSettle', watchLoader);
   document.addEventListener('DOMContentLoaded', watchLoader);
   watchLoader();
 
@@ -466,6 +470,16 @@
      leave the counter running forever on a failed search. */
   document.body.addEventListener('htmx:afterRequest', function (e) {
     if (isSearchRequest(e)) searchProgressStop();
+  });
+
+  /* A search that wasn't in memory opens as a page whose results box fetches
+     them once. htmx keeps that instruction in its snapshots, and running it
+     again on Back put the first search's papers under a later search's query.
+     Once the box holds results it has nothing left to fetch. */
+  document.body.addEventListener('htmx:beforeHistorySave', function () {
+    var box = document.querySelector('#search-results[data-search-deferred]');
+    if (!box || !box.firstElementChild) return;
+    ['data-search-deferred', 'hx-get', 'hx-trigger'].forEach(function (a) { box.removeAttribute(a); });
   });
 
   /* The box is the only place the search page shows its query, so it must name
