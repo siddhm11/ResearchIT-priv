@@ -9,10 +9,13 @@ deploy or restart empties it.
               SEARCH_CACHE_DEGRADED_TTL_S when one retrieval arm was missing,
               since a later search may do better. Shared by every reader:
               results don't depend on who asked. At most MAX_ENTRIES.
+              The start page's suggested searches are kept about a day
+              (app/search_start.py), so they open without the wait.
     repeats   (reader cookie, query) -> the query_id that reader was shown,
-              for as long as the same results entry lives. A reader coming
-              back to a search keeps its query_id (clicks stay tied to the
-              search that showed them) and isn't counted or logged twice.
+              for up to SEARCH_CACHE_TTL_S while the same results entry
+              lives. A reader coming back to a search keeps its query_id
+              (clicks stay tied to the search that showed them) and isn't
+              counted or logged twice.
               Memory only: search_log stays unlinked from readers.
 
 Callers get copies, so per-reader fields (saved, query_id, position) never
@@ -45,7 +48,7 @@ class Entry:
 
 
 _results: OrderedDict[str, Entry] = OrderedDict()
-_repeats: OrderedDict[tuple[str, str], tuple[int, str]] = OrderedDict()
+_repeats: OrderedDict[tuple[str, str], tuple[int, str, float]] = OrderedDict()
 _serial = 0
 
 
@@ -76,8 +79,21 @@ def get(query: str) -> Entry | None:
     return entry
 
 
-def put(query: str, papers: list[dict], meta: dict) -> Entry | None:
-    """Keep a finished search. Empty results are not kept."""
+def remaining(query: str) -> float:
+    """Seconds this query's results stay live, 0 when there are none. For the
+    starter warm-up: not a reader's lookup, so it counts no hit or miss, but it
+    does mark the entry as used, which keeps starters from being the ones
+    MAX_ENTRIES drops."""
+    k = key(query)
+    entry = _results.get(k)
+    if entry is None or entry.expires <= _now():
+        return 0.0
+    _results.move_to_end(k)
+    return entry.expires - _now()
+
+
+def put(query: str, papers: list[dict], meta: dict, ttl: float | None = None) -> Entry | None:
+    """Keep a finished search, for `ttl` seconds when given. Empty results are not kept."""
     global _serial
     k = key(query)
     if not k or not papers or config.SEARCH_CACHE_TTL_S <= 0:
@@ -85,7 +101,7 @@ def put(query: str, papers: list[dict], meta: dict) -> Entry | None:
     now = _now()
     _serial += 1
     entry = Entry(papers=[dict(p) for p in papers], meta=dict(meta or {}), created=now,
-                  expires=now + _ttl(meta), serial=_serial)
+                  expires=now + (_ttl(meta) if ttl is None else ttl), serial=_serial)
     _results[k] = entry
     _results.move_to_end(k)
     while len(_results) > MAX_ENTRIES:
@@ -98,7 +114,8 @@ def repeat_query_id(user_id: str | None, query: str, entry: Entry | None) -> str
     if not user_id or entry is None:
         return None
     seen = _repeats.get((user_id, key(query)))
-    if seen is None or seen[0] != entry.serial:
+    # A starter's results live a day; running it again hours later is a new search.
+    if seen is None or seen[0] != entry.serial or _now() - seen[2] > config.SEARCH_CACHE_TTL_S:
         return None
     return seen[1]
 
@@ -107,7 +124,10 @@ def remember(user_id: str | None, query: str, entry: Entry | None, query_id: str
     if not user_id or entry is None:
         return
     k = (user_id, key(query))
-    _repeats[k] = (entry.serial, query_id)
+    before = _repeats.get(k)
+    # Keep when they were first shown these results under this query_id.
+    first = before[2] if before and before[:2] == (entry.serial, query_id) else _now()
+    _repeats[k] = (entry.serial, query_id, first)
     _repeats.move_to_end(k)
     while len(_repeats) > MAX_REPEATS:
         _repeats.popitem(last=False)

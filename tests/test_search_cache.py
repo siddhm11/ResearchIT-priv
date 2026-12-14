@@ -88,7 +88,7 @@ def site(monkeypatch):
     calls = {"search": 0, "meta": 0, "arxiv": 0}
     state = {"ids": IDS, "mode": "hybrid"}
 
-    async def fake_search(q, limit=20, return_meta=False):
+    async def fake_search(q, limit=20, return_meta=False, kind="reader"):
         calls["search"] += 1
         return list(state["ids"]), {"retrieval_mode": state["mode"], "rewritten_query": None, "total_time_ms": 900}
 

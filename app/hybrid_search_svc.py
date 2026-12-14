@@ -79,10 +79,11 @@ async def search(
         limit: Number of results to return.
         use_rewrite: Whether to attempt LLM query rewriting.
         return_meta: If True, returns a tuple of (arxiv_ids, metadata_dict).
-        kind: "reader", or "agent" for the agent API (app/agent_api.py): an
-            agent search is timed under its own name and leaves the
-            last-search clock alone, so readers' latency numbers and the
-            cold-model gap stay about readers.
+        kind: "reader"; "agent" for the agent API (app/agent_api.py);
+            "starter" for the start page's background runs
+            (app/search_start.py). The last two are timed under their own
+            names and leave the last-search clock alone, so readers' latency
+            numbers and the cold-model gap stay about readers.
 
     Returns:
         list of arxiv_id strings, sorted by final score descending.

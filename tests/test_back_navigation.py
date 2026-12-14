@@ -18,7 +18,7 @@ from app import hybrid_search_svc, turso_svc
 def client():
     from app.main import app
 
-    async def fake_search(q, limit=20, return_meta=False):
+    async def fake_search(q, limit=20, return_meta=False, kind="reader"):
         return ["2609.00001"], {"retrieval_mode": "keyword", "rewritten_query": None, "total_time_ms": 10}
 
     async def meta(ids):
