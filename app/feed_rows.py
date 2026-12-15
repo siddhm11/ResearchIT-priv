@@ -148,8 +148,8 @@ def untex(text: str) -> str:
     out = re.sub(r"\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", r"\1/\2", out)
     out = re.sub(r"\\([%&#_])", r"\1", out)
     out = re.sub(r"\{\\(?:it|em|bf|rm|sf|tt|sc)\s+([^{}]*)\}|\{\\([A-Za-z]+)\}", lambda m: m.group(1) or m.group(2), out)
-    out = re.sub(r"(?<=\w)~(?=\w)", " ", out)                      # "248~keV": a space that does not break
-    return re.sub(r"\s+", " ", plaintex(plaintex(out))).replace(_MONEY, "$").strip()
+    out = re.sub(r"(?<=\w)~(?=\w)", " ", plaintex(plaintex(out)))     # "248~keV": a space that does not break
+    return re.sub(r"\s+", " ", out).replace(_MONEY, "$").strip()
 
 
 # ── Why it is here ───────────────────────────────────────────────────────────

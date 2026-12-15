@@ -65,6 +65,7 @@ def test_cut_and_plain_abstracts(abstract, line):
 
 def test_simple_latex_becomes_plain_characters():
     assert feed_rows.untex(r"a $\approx 10\%$ gain in $\Lambda$CDM at 248~keV") == "a ≈ 10% gain in ΛCDM at 248 keV"
+    assert feed_rows.untex(r"the $248~\mathrm{keV}$ event") == "the 248 keV event"
     assert feed_rows.untex(r"it costs \$5") == "it costs $5"
     assert feed_rows.untex("plain  text") == "plain text"
     assert feed_rows.untex("") == ""
