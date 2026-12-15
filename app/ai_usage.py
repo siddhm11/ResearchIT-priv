@@ -31,7 +31,7 @@ import aiosqlite
 
 from app import config, errors
 
-FEATURES = ("search_rewrite", "search_paper", "search_overview", "explain", "briefing", "ask")
+FEATURES = ("search_rewrite", "search_paper", "search_overview", "explain", "takeaway", "briefing", "ask")
 
 _COLUMNS = ("feature", "provider", "model", "chars_in", "chars_out", "usd_est", "latency_ms", "status",
             "tokens_in", "tokens_out", "model_rank", "truncated", "subject", "requests_left", "tokens_left")
@@ -215,7 +215,7 @@ async def summary(days: int = 14) -> dict:
 
 # ── the dashboard (/admin/ai) ────────────────────────────────────────────────
 
-LABELS = {"search_rewrite": "Search rewrite", "search_paper": "Search: named paper", "search_overview": "Search overview", "explain": "In plain terms",
+LABELS = {"search_rewrite": "Search rewrite", "search_paper": "Search: named paper", "search_overview": "Search overview", "explain": "In plain terms", "takeaway": "Takeaway",
           "briefing": "Briefing", "ask": "Ask this paper"}
 # Features whose answers are cached, so a hit rate means something.
 CACHED = ("explain", "briefing", "ask")

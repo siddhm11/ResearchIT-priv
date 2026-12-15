@@ -742,7 +742,8 @@ async def ai_history(limit: int = 60) -> dict:
         marks = ",".join("?" * len(ids)) or "''"
         explanations = dict(await _all(conn, f"""
             SELECT arxiv_id, explanation FROM paper_explanations WHERE id IN (
-                SELECT MAX(id) FROM paper_explanations WHERE arxiv_id IN ({marks}) GROUP BY arxiv_id)""", *ids))
+                SELECT MAX(id) FROM paper_explanations WHERE arxiv_id IN ({marks}) AND instr(cache_key, ':') = 0
+                GROUP BY arxiv_id)""", *ids))
         briefings = dict(await _all(conn, f"""
             SELECT arxiv_id, status FROM paper_briefings WHERE id IN (
                 SELECT MAX(id) FROM paper_briefings WHERE arxiv_id IN ({marks}) GROUP BY arxiv_id)""", *ids))

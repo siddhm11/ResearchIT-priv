@@ -76,7 +76,8 @@ async def _explained(limit: int) -> list[tuple[str, str]]:
     """(arxiv_id, day its newest summary was written), newest first."""
     async with aiosqlite.connect(config.DB_PATH) as conn:
         rows = await (await conn.execute(
-            "SELECT arxiv_id, MAX(created_at) FROM paper_explanations GROUP BY arxiv_id "
+            "SELECT arxiv_id, MAX(created_at) FROM paper_explanations "
+            "WHERE instr(cache_key, ':') = 0 GROUP BY arxiv_id "
             "ORDER BY MAX(id) DESC LIMIT ?", (limit,))).fetchall()
     return [(r[0], (r[1] or "")[:10]) for r in rows]
 
