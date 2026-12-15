@@ -56,13 +56,11 @@ async def get_trending_shelf(
     except Exception as e:  # pragma: no cover - defensive
         errors.report("trending", "impression lookup failed", e)
         seen = set()
-    # The list feed shows three lines instead of six cards, logged under their
-    # own policy: a line and a card are not looked at the same way.
-    lines = features.feed_list(request)
-    policy = trending_shelf.LINES_POLICY_ID if lines else trending_shelf.POLICY_ID
+    policy = trending_shelf.POLICY_ID
+    as_list = features.feed_list(request)
     papers = await trending_shelf.shelf_for(user_id, exclude, labels=_feed_labels(after, user_id),
                                             seen=seen, fallback=True,
-                                            size=trending_shelf.LINES if lines else trending_shelf.SHELF_SIZE)
+                                            size=trending_shelf.LIST_SIZE if as_list else trending_shelf.SHELF_SIZE)
     if not papers:
         return HTMLResponse("")
     # What the shelf may call itself: close to your saves, in your areas only,
@@ -90,10 +88,9 @@ async def get_trending_shelf(
             for p in papers])
     except Exception as e:  # pragma: no cover - analytics must not cost the shelf
         errors.report("trending", "shelf exposure write failed", e)
-    if not lines:
-        await card_data.add_figures(papers, request)
+    await card_data.add_figures(papers, request)
     runtime_stats.record("trending_shelf", {"request_ms": int((time.perf_counter() - t0) * 1000)})
-    return templates.TemplateResponse(request, "partials/trending_lines.html" if lines else "partials/trending_shelf.html",
+    return templates.TemplateResponse(request, "partials/trending_shelf.html",
                                       {"papers": papers, "query_id": query_id, "kind": kind,
                                        "first": bool(first), "source": trending_shelf.SOURCE,
                                        "trending_page": page})

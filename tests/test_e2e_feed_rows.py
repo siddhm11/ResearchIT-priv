@@ -79,9 +79,24 @@ def test_rows_run_down_one_column_in_served_order(browser, width):
     ctx.close()
 
 
-def test_four_papers_fit_on_a_laptop_screen(browser):
+def test_a_laptop_screen_holds_two_whole_papers_and_the_start_of_a_third(browser):
+    """Figures big enough to read cost a row: the first list, with stamps, held four."""
     ctx, page = feed(browser)
-    assert sum(1 for r in rows(page) if r["y"] + r["h"] <= 900) >= 4
+    got = rows(page)
+    assert sum(1 for r in got if r["y"] + r["h"] <= 900) >= 2 and sum(1 for r in got if r["y"] + 80 <= 900) >= 3
+    ctx.close()
+
+
+@pytest.mark.parametrize("width", [1440, 820, 390])
+def test_a_row_reads_down_one_edge_and_its_sentence_is_never_cut(browser, width):
+    ctx, page = feed(browser, width=width)
+    for r in page.evaluate("""() => [...document.querySelectorAll('.card.pr')].map(c => {
+        const box = s => { const e = c.querySelector(s); return e && !e.closest('[hidden]') ? e.getBoundingClientRect() : null; };
+        const line = c.querySelector('.pr-line'), parts = ['.pr-why', '.pr-title', '.pr-meta', '.pr-line', '.pr-foot'].map(box).filter(Boolean);
+        return {lefts: [...new Set(parts.map(b => Math.round(b.left)))], tops: parts.map(b => b.top),
+                cut: line ? line.scrollHeight - line.clientHeight : 0, fig: (box('.pr-fig') || {}).width || 0}; })"""):
+        assert len(r["lefts"]) == 1 and r["tops"] == sorted(r["tops"]) and r["cut"] <= 1
+        assert not r["fig"] or r["fig"] >= 235
     ctx.close()
 
 
@@ -102,13 +117,13 @@ def test_the_abstract_opens_in_place_and_closes(browser):
 def test_save_logs_the_rows_layout_and_the_button_stays_put(browser):
     ctx, page = feed(browser)
     card = page.locator(".card.pr").first
-    right = lambda: card.locator(".pr-actions").evaluate("e => Math.round(e.getBoundingClientRect().right)")
-    before = right()
+    left = lambda: card.locator(".pr-actions").evaluate("e => Math.round(e.getBoundingClientRect().left)")
+    before = left()
     with page.expect_request("**/save") as req:
         card.locator(".btn-save").click()
     assert "layout=rows" in req.value.post_data
     card.locator(".btn-saved").wait_for()
-    assert right() == before
+    assert left() == before
     assert card.locator("[data-row-more]").is_visible()                                  # the swap left it alone
     ctx.close()
 

@@ -7,9 +7,11 @@ in one sentence.
 Display only: new dicts in the same order, with the same ids and
 instrumentation fields, adding
 
-    row_line    the sentence of the abstract that says what the paper does, in
-                the paper's own words. No model writes it, so it costs nothing
-                and cannot claim what the paper does not.
+    row_line    the stored one-sentence takeaway (app/takeaways.py) when there
+                is one, else the sentence of the abstract that says what the
+                paper does, in the paper's own words, else "In plain terms".
+    row_ai      True when a model wrote row_line, so the row can say so
+    row_people  up to three authors, then how many more
     row_title   the title with simple LaTeX as plain characters
     row_when    the month it first appeared
     row_reason  {"label", "key", "tone", "text", "title"}: which interest the
@@ -25,6 +27,7 @@ sentence could score is 41.0. Weights fitted to the other 345 papers scored
 """
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 
@@ -62,6 +65,7 @@ _LEAD_IN = re.compile(
     r"^(?:(?:in|with) this (?:work|paper|study|article|letter|report)|to (?:this|that) end|"
     r"to (?:address|tackle|overcome|solve|mitigate|bridge|fill|close|remedy|resolve) (?:this|these|the|that|such) "
     r"(?:\w+ ){0,2}?(?:issues?|gaps?|challenges?|problems?|limitations?|shortcomings?)|"
+    r"to (?:address|tackle|overcome|solve|mitigate|remedy|resolve) (?:this|these|that)(?=,)|"
     r"here|therefore|thus|hence|specifically|motivated by this|inspired by this),?\s+(?=(?:we|this) )", re.I)
 
 _LONG_WORDS, _SHORT_WORDS = 38, 12
@@ -114,8 +118,23 @@ def key_sentence(title: str, abstract: str) -> str:
                 - 1.0 * bool(_SCENE.match(s)))
 
     best = max(range(len(found)), key=lambda i: (score(i, found[i]), -i))
-    line = _LEAD_IN.sub("", found[best])
+    line = _without_name(_LEAD_IN.sub("", found[best]), title or "")
     return line[:1].upper() + line[1:]
+
+
+_NAMES_ITSELF = re.compile(
+    r"^we (?:introduce|present|propose|develop|describe|release) (?:\\\w+\{)?([\w\-+.]{2,30}(?: [\w\-+.]{1,20}){0,2})\}?(?: \([^()]{1,80}\))?, "
+    r"(?=(?:a|an|the|our|one) )", re.I)
+
+
+def _without_name(line: str, title: str) -> str:
+    """"We introduce SigLIP 2, a family of ..." under the title "SigLIP 2: ..."
+    becomes "A family of ...": the title already said the name."""
+    m = _NAMES_ITSELF.match(line)
+    if not m or m.group(1).lower() not in title.lower():
+        return line
+    rest = line[m.end():]
+    return rest if len(rest.split()) >= 8 else line
 
 
 _TEX_SYMBOLS = {
@@ -196,7 +215,8 @@ def reason(paper: dict) -> dict | None:
         area, tone = _area(paper)
         picked = source == "trending_category_fallback"
         return {"label": area or "To start with", "key": area, "tone": tone, "title": "",
-                "text": "from an area you picked" if picked and area else "to start you off"}
+                # The feed's first line already says these are to start with.
+                "text": "from an area you picked" if picked and area else ""}
     return None
 
 
@@ -212,12 +232,28 @@ def first_month(paper: dict) -> str:
     return str(paper.get("year") or "")
 
 
+def people(paper: dict) -> str:
+    """"Ada Lin, Bo Reyes, Cy Wu +4"."""
+    raw = paper.get("authors") or []
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = raw.split(", ")
+    names = [str(n).strip() for n in raw if str(n).strip()] if isinstance(raw, list) else []
+    return ", ".join(names[:3]) + (f" +{len(names) - 3}" if len(names) > 3 else "")
+
+
 def dress(papers: list[dict]) -> list[dict]:
     out = []
     for p in papers:
         why = reason(p)
         if why:
             why["title"] = untex(why["title"])
+        takeaway = p.get("card_takeaway") or ""
+        line = takeaway or untex(key_sentence(p.get("title") or "", p.get("abstract") or ""))
+        plain = "" if line else p.get("card_plain") or ""      # the abstract was cut before its point
         out.append({**p, "row_reason": why, "row_when": first_month(p), "row_title": untex(p.get("title") or ""),
-                    "row_line": untex(key_sentence(p.get("title") or "", p.get("abstract") or ""))})
+                    "row_people": people(p), "row_ai": bool(takeaway or plain),
+                    "row_line": line or plain})
     return out

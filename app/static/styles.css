@@ -1994,9 +1994,10 @@ a.src:hover { text-decoration: underline; }
 .filter-note { font-size: .84rem; color: var(--text-2); margin: 0 0 .8rem; }
 .filter-note .link-btn { margin-left: .4rem; }
 
-/* ── list feed (FEED_LIST): one column of short rows ────────────────────────
-   Title first, one sentence, a small figure at the side, so four papers fit
-   where two cards did and the eye runs down one edge (doc 06, 2026-12-16).
+/* ── list feed (FEED_LIST): one column of rows ──────────────────────────────
+   Everything that is read sits on one left edge in one order: why, title, when
+   and who, the paper in one sentence, the buttons. The sentence is never cut
+   off, and the figure beside it is big enough to read (doc 06, 2026-12-16).
    Served order is DOM order is visual order: one column, no grid packing. */
 .fx--rows { max-width: 78rem; }
 .fx--rows .fx-main .feed { display: block; background: var(--surface); border: 1px solid var(--border);
@@ -2004,9 +2005,12 @@ a.src:hover { text-decoration: underline; }
 .fx--rows .feed > * { margin: 0; }
 .fx--rows .feed > * + * { border-top: 1px solid var(--border); }
 .fx--rows .feed > .shelf-slot { border: 0; }
-.pr.card, .pr--skel { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 12.25rem; column-gap: 1.75rem; row-gap: .22rem;
-  grid-template-areas: "why fig" "title fig" "line fig" "more fig" "foot fig"; grid-template-rows: auto auto auto auto 1fr;
-  padding: .9rem 1.5rem .7rem; border-width: 0; border-radius: 0; box-shadow: none; background: none; }
+.pr.card, .pr--skel { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 20rem; column-gap: 2rem; row-gap: .3rem;
+  grid-template-areas: "why fig" "title fig" "meta fig" "line fig" "foot fig" "more more"; grid-template-rows: auto auto auto auto 1fr auto;
+  padding: 1.05rem 1.5rem .8rem; border-width: 0; border-radius: 0; box-shadow: none; background: none; }
+/* Without a figure the words keep their edge and a readable length. */
+.pr--nofig.card { grid-template-columns: minmax(0, 1fr); grid-template-areas: "why" "title" "meta" "line" "foot" "more"; }
+.pr.card:has(> .pr-fig[hidden]) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "why" "title" "meta" "line" "foot" "more"; }
 .fx--rows .feed > .pr.card + *, .fx--rows .feed > * + .pr.card { border-top: 1px solid var(--border); }
 .pr.card:hover { transform: none; box-shadow: none; background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
 .pr.card::before { display: none; }
@@ -2018,30 +2022,29 @@ a.src:hover { text-decoration: underline; }
 .pr-why b { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 620; color: var(--tone, var(--text-2)); }
 .pr-why span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pr[data-interest="recent"] { --tone: var(--accent-2); }
-.fx--rows .pr .pr-title { grid-area: title; margin: 0; font-size: 1.2rem; line-height: 1.3; text-wrap: pretty; }
-.pr-line { grid-area: line; margin: 0; max-width: 78ch; font-family: var(--font-read); font-size: 1rem; line-height: 1.45; color: var(--text-2);
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.fx--rows .pr .pr-title { grid-area: title; margin: 0; max-width: 44ch; font-size: 1.36rem; line-height: 1.24; letter-spacing: -.012em; text-wrap: pretty; }
+.pr-line { grid-area: line; margin: .2rem 0 0; max-width: 64ch; font-family: var(--font-read); font-size: 1.08rem; line-height: 1.5; color: var(--text); text-wrap: pretty; overflow-wrap: anywhere; }
+.pr-ai { font-family: var(--font-ui); font-size: .72rem; color: var(--text-3); white-space: nowrap; cursor: help; }
 .pr-fig { grid-area: fig; align-self: start; }
 .pr-plate { display: block; padding: .3rem; border-radius: var(--radius-sm); background: #FBF8F2; border: 1px solid var(--border); overflow: hidden; }
-.pr-plate img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: contain; }
-.pr-credit { display: block; margin-top: .2rem; font-size: .66rem; line-height: 1.3; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pr-more { grid-area: more; max-width: 68ch; padding-top: .5rem; }
+.pr-plate img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: contain; }
+.pr-credit { display: block; margin-top: .25rem; font-size: .66rem; line-height: 1.3; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-more { grid-area: more; max-width: 68ch; padding-top: .6rem; }
 .pr-more h3 { margin: 0 0 .15rem; font-family: var(--font-ui); font-size: .78rem; font-weight: 620; color: var(--text-3); }
 .pr-more p { margin: 0 0 .7rem; font-family: var(--font-read); font-size: .95rem; line-height: 1.55; color: var(--text-2); overflow-wrap: anywhere; }
 .pr-more .pr-links { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; font-family: var(--font-ui); font-size: .82rem; }
 .pr-links a, .pr-meta a { color: var(--accent); }
 .pr-links a:hover, .pr-meta a:hover { text-decoration: underline; }
-.pr-foot { grid-area: foot; align-self: end; display: flex; align-items: center; gap: .15rem; min-width: 0; }
-.pr-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; color: var(--text-3); }
+.pr-foot { grid-area: foot; align-self: start; display: flex; align-items: center; gap: .15rem; min-width: 0; padding-top: .5rem; }
+.pr-meta { grid-area: meta; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; color: var(--text-3); }
 .pr-open { flex: none; }
 .pr-open .c, .pr-open[aria-expanded="true"] .o { display: none; }
 .pr-open[aria-expanded="true"] .c { display: inline; }
-/* Save sits at the outer edge on every row; the shared buttons come Save first. */
-.pr-actions { flex: none; display: flex; flex-direction: row-reverse; flex-wrap: nowrap; gap: .15rem; padding: 0; }
+.pr-actions { flex: none; display: flex; flex-wrap: nowrap; gap: .15rem; padding: 0; }
 .pr-actions .card-why { display: none; }
 /* A dozen solid green buttons in one column shout; Save is an outline here. */
-.fx--rows .pr .btn-save { background: transparent; color: var(--accent); border-color: var(--accent-2); }
-.fx--rows .pr .btn-save:hover { background: var(--accent-bg); }
+.fx--rows :is(.pr, .shelf) .btn-save { background: transparent; color: var(--accent); border-color: var(--accent-2); }
+.fx--rows :is(.pr, .shelf) .btn-save:hover { background: var(--accent-bg); }
 .pr-note { padding: .75rem 1.5rem; font-size: .88rem; color: var(--text-2); }
 .fx--rows .feed-more { margin: 0; border: 0; border-radius: 0; }
 .fx--rows .feed > .feed-more { border-top: 1px solid var(--border); }
@@ -2054,15 +2057,8 @@ a.src:hover { text-decoration: underline; }
 .fx--rows .rail-link { color: var(--accent); }
 .rail-int[data-filter="recent"] { --tone: var(--accent-2); }
 
-.tl { padding: .95rem 1.5rem 1rem; background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
-.tl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: .25rem; }
-.tl-head h2 { margin: 0; font-family: var(--font-read); font-size: 1rem; font-weight: 640; }
-.tl-head a { font-size: .82rem; color: var(--accent); white-space: nowrap; }
-.tl ol { list-style: none; margin: 0; padding: 0; }
-.tl li { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
-.tl li a { min-width: 0; padding: .28rem 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-read); font-size: .96rem; color: var(--text); }
-.tl li a:hover, .tl-head a:hover { color: var(--accent); text-decoration: underline; }
-.tl li span { flex: none; font-size: .78rem; color: var(--text-3); }
+/* Trending keeps its picture cards here, one row of three (trending_shelf.html). */
+.fx--rows .feed > .shelf { padding: 1.1rem 1.5rem 1.25rem; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
 
 .pick { padding: 1rem 1.5rem 1.1rem; background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
 .pick-lead { margin: 0 0 .7rem; font-family: var(--font-read); font-size: 1rem; color: var(--text); }
@@ -2078,7 +2074,7 @@ a.src:hover { text-decoration: underline; }
 .pick-go { margin-top: .8rem; display: none; }
 .pick:has(input:checked) .pick-go { display: inline-flex; }
 
-.pr--skel .pr-plate { aspect-ratio: 3 / 2; border: 0; }
+.pr--skel .pr-plate { aspect-ratio: 16 / 10; border: 0; }
 .pr--skel .pr-why::before { display: none; }
 .pr--skel .pr-why, .pr--skel .pr-line, .pr--skel .pr-title { display: block; }
 
@@ -2089,30 +2085,29 @@ a.src:hover { text-decoration: underline; }
   .fx--rows .rail-links { margin-top: .1rem; }
   .fx--rows .rail-link { padding-left: 0; }
 }
-/* Phones: the figure sits beside the title only, so the sentence keeps the
-   full width, and the buttons get a row of their own. */
+@media (min-width: 721px) and (max-width: 1099px) { .pr.card, .pr--skel { grid-template-columns: minmax(0, 1fr) 15rem; column-gap: 1.4rem; } }
+/* Phones: the figure comes after the sentence at full width, so nothing in it
+   shrinks to a stamp; its height is capped so a row stays about half a screen. */
 @media (max-width: 720px) {
-  .pr.card, .pr--skel { grid-template-columns: minmax(0, 1fr) 6rem; column-gap: .85rem; row-gap: .35rem; padding: .95rem 1rem .6rem;
-    grid-template-areas: "why why" "title fig" "line line" "more more" "foot foot"; grid-template-rows: none; }
-  .pr--nofig.card, .pr.card:has(> .pr-fig[hidden]) { grid-template-areas: "why why" "title title" "line line" "more more" "foot foot"; }
-  .fx--rows .pr .pr-title { font-size: 1.1rem; }
-  .pr-line { -webkit-line-clamp: 3; line-clamp: 3; }
+  .pr.card, .pr--skel, .pr--nofig.card, .pr.card:has(> .pr-fig[hidden]) { grid-template-columns: minmax(0, 1fr); row-gap: .35rem; padding: 1.1rem 1rem .75rem;
+    grid-template-areas: "why" "title" "meta" "line" "fig" "foot" "more"; grid-template-rows: none; }
+  .fx--rows .pr .pr-title { font-size: 1.24rem; }
+  .pr-line { font-size: 1.03rem; }
   /* One line cut the reason off after the interest's name; two hold both. */
   .pr-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .pr-why::before { display: inline-block; margin-right: .4rem; vertical-align: .06em; }
   .pr-why b, .pr-why span { display: inline; white-space: normal; }
-  .pr-fig { align-self: start; padding-top: .15rem; }
-  .pr-credit { display: none; }
-  .pr-foot { flex-wrap: wrap; justify-content: flex-end; }
-  .pr-meta { flex: 1 0 100%; }
+  .pr-fig { padding-top: .4rem; min-width: 0; }
+  .pr-plate img { aspect-ratio: auto; height: 10rem; }
+  .pr-foot { padding-top: .25rem; }
   .pr-foot .btn { min-height: 2.5rem; }
+  .fx--rows .feed > .shelf { padding: 1rem 1rem 1.1rem; }
+  .fx--rows .shelf-note { order: 1; flex-basis: 100%; }
   .pick-chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -1rem; padding: 2px 1rem; scrollbar-width: none; }
   .pick-chips::-webkit-scrollbar { display: none; }
   .pick-chip { flex: none; }
   .pick-chip span { min-height: 2.5rem; }
-  .tl, .pick, .pr-note, .fx--rows .issue-end { padding-left: 1rem; padding-right: 1rem; }
-  .tl li { flex-direction: column; gap: 0; padding: .25rem 0; }
-  .tl li a { max-width: 100%; padding: 0; white-space: normal; }
+  .pick, .pr-note, .fx--rows .issue-end { padding-left: 1rem; padding-right: 1rem; }
 }
 
 /* ── AI usage dashboard (/admin/ai) ─────────────────────────────────────────
