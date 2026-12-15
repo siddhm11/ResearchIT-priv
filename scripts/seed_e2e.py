@@ -28,6 +28,9 @@ values in .env.local can't leak in (load_dotenv never overrides a set name):
     PAPER_PAGE_V2=on FIGURES=on PAPER_SOURCES=on BRIEFING=on ASK=on FEED_CARD_V2=on FEED_WIDE=on \\
     SEARCH_FIGURES=on \\
     PORT=7861 python run.py
+
+The list feed (FEED_LIST) replaces the two card columns, so its browser tests
+(tests/test_e2e_feed_rows.py) need a second server with FEED_LIST=on added.
 """
 from __future__ import annotations
 

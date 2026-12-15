@@ -324,6 +324,7 @@ templates.env.globals["corpus_label"] = corpus_label
 from app import features  # noqa: E402
 
 templates.env.globals["feature_visible"] = features.visible
+templates.env.globals["feed_list"] = features.feed_list
 # Developer-only details (search stage timings) for a browser holding the preview token.
 templates.env.globals["is_owner"] = features.has_preview
 

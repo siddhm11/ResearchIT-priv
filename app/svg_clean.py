@@ -220,11 +220,16 @@ def _number(value: str | None) -> str | None:
 
 _MARKS = {"path", "line", "polyline", "polygon", "rect", "circle", "ellipse", "image", "use", "text"}
 MIN_MARKS, MIN_TEXT = 6, 20
+# A drawing of only text must fill this share of its box, counting a character
+# as CHAR_AREA square units (10pt type). A prompt or a table in a box does; the
+# panel letters left when LaTeXML could not draw the plots do not
+# (2607.12118's figure 1: four dates on a 480 x 399 box).
+MIN_TEXT_SHARE, CHAR_AREA = 0.04, 70
 
 
 def almost_empty(root: ET.Element) -> bool:
-    """A drawing with under MIN_MARKS shapes and under MIN_TEXT characters of
-    text: what is left of a LaTeXML picture drawn over a raster image once the
+    """A drawing with under MIN_MARKS shapes and almost no text for its size
+    (under MIN_TEXT characters, or under MIN_TEXT_SHARE of its box): what is left of a LaTeXML picture drawn over a raster image once the
     image is dropped (2611.32884's figure 1 kept four numbered dots). Shown on a
     card it reads as a blank or broken figure."""
     # Lower-cased: an HTML parser hands inline drawings over as "foreignobject".
@@ -234,7 +239,18 @@ def almost_empty(root: ET.Element) -> bool:
     if sum(1 for _, n in names if n in _MARKS) >= MIN_MARKS:
         return False
     text = "".join("".join(el.itertext()) for el, n in names if n in ("text", "foreignobject"))
-    return len("".join(text.split())) < MIN_TEXT
+    chars = len("".join(text.split()))
+    return chars < MIN_TEXT or chars * CHAR_AREA < MIN_TEXT_SHARE * _box_area(root)
+
+
+def _box_area(root: ET.Element) -> float:
+    """Width x height of the drawing in its own units, or 0 when it states none."""
+    parts = (root.get("viewBox") or root.get("viewbox") or "").replace(",", " ").split()
+    if len(parts) == 4:
+        w, h = _number(parts[2]), _number(parts[3])
+    else:
+        w, h = _number(root.get("width")), _number(root.get("height"))
+    return float(w) * float(h) if w and h else 0.0
 
 
 def clean_tree(root: ET.Element) -> bytes:

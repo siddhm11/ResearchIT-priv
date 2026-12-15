@@ -24,10 +24,10 @@ from collections import OrderedDict
 import numpy as np
 from fastapi import APIRouter, Request, Cookie
 from fastapi.responses import HTMLResponse
-from app import bots, card_data, config, db, discovery_svc, errors, features, figure_prewarm, qdrant_svc, arxiv_svc, runtime_stats, trending_shelf, turso_svc, user_state as us
+from app import bots, card_data, config, db, discovery_svc, errors, feed_rows, features, figure_prewarm, qdrant_svc, arxiv_svc, runtime_stats, trending_shelf, turso_svc, user_state as us
 from app.config import (
     COOKIE_NAME, COOKIE_MAX_AGE, REC_LIMIT, REC_MIN_POSITIVES, CLUSTER_POSITIVE_LIMIT,
-    DEFAULT_TRENDING_CATEGORIES,
+    CATEGORY_GROUPS, DEFAULT_TRENDING_CATEGORIES,
 )
 from app.templates_env import templates
 from app.recommend import profiles
@@ -403,8 +403,11 @@ async def _serve_recommendations(
     # logged: display only, local reads only, order and ids untouched.
     t_cards = time.perf_counter()
     card_v2 = features.visible("FEED_CARD_V2", request)
-    if card_v2:
+    as_list = features.feed_list(request)
+    if card_v2 or as_list:
         papers = await card_data.enrich(papers, request)
+    if as_list:
+        papers = feed_rows.dress(papers)
     cards_ms = int((time.perf_counter() - t_cards) * 1000)
     # Cards only show figures already saved; queue this page's papers so the
     # warm-up reads them (slowly, in the background) for next time. A crawler
@@ -419,6 +422,7 @@ async def _serve_recommendations(
 
     ctx = {
         "card_v2": card_v2,
+        "as_list": as_list,
         "papers": papers,
         "has_more": has_more,
         "next_page": page + 1,
@@ -433,6 +437,8 @@ async def _serve_recommendations(
     if page == 1:
         ctx["interests"] = _feed_interests(entry)
         ctx["strength"] = _profile_strength(entry, len(state.positive_list))
+        if as_list and entry.get("broad_discovery"):
+            ctx["areas"] = [(k, CATEGORY_GROUPS[k]["name"]) for k in _PICK_FIRST]
         # The trending shelf, on every tier: it matches saves and the areas the
         # reader picked, and falls back to the week's top (doc 06, 2026-10-25).
         # It loads after this page arrives, so it never adds to the feed's wait.
@@ -441,7 +447,9 @@ async def _serve_recommendations(
         # just picked, then the feed. Later it sits after the fourth card. It
         # is a separate block either way, so the feed's served order is the same.
         if features.visible(trending_shelf.SWITCH, request):
-            if len(state.positive_list) < MIN_PAPERS_FOR_CLUSTERING:
+            # The list feed shows it as three lines after the fourth paper for
+            # everyone: papers come first (doc 06, 2026-12-16).
+            if not as_list and len(state.positive_list) < MIN_PAPERS_FOR_CLUSTERING:
                 ctx["shelf_first"] = True
             else:
                 ctx["shelf_after"] = trending_shelf.SHELF_AFTER_CARD
@@ -453,6 +461,11 @@ async def _serve_recommendations(
         "page_ms": page_ms, "log_ms": log_ms, "cards_ms": cards_ms,
         "request_ms": int((time.perf_counter() - t_request) * 1000)})
     return resp
+
+
+# The fields a first-visit feed offers on the spot, broad ones first; "All
+# fields" leads to the other twelve.
+_PICK_FIRST = ("ml", "nlp", "cv", "robotics", "astro", "quant_ph", "math", "bio")
 
 
 # ── Feed construction ────────────────────────────────────────────────────────
@@ -746,6 +759,10 @@ async def _build_page(entry: dict, seen: set[str]) -> tuple[list[dict], bool]:
             # badging it with one would be a lie.
             "cluster_label": "" if is_explore else tags.get("cluster_label", ""),
             "cluster_tone": -1 if is_explore else tags.get("cluster_tone", -1),
+            # The reader's own paper this one is closest to (the list feed's
+            # "because you saved ..."). An exploration pick claims none.
+            "because": None if is_explore else tags.get("because"),
+            "explore_area": is_explore and bool(tags.get("explore_area")),
             # An exploration pick is chosen BECAUSE it is far from the profile,
             # so a "match" reading on it would be measuring the wrong thing.
             "match": 0.0 if is_explore else tags.get("match", 0.0),
@@ -757,6 +774,49 @@ async def _build_page(entry: dict, seen: set[str]) -> tuple[list[dict], bool]:
         for aid in entry["ranked"]
     )
     return papers, has_more
+# ── Which of the reader's own papers a recommendation is closest to ─────────
+
+# Below this the closest paper is not close enough to name as the reason. It is
+# the trending shelf's lowest on-topic bar (trending_shelf.BAR_MIN).
+_BECAUSE_MIN = 0.55
+
+
+def _closest_own_papers(
+    ids: list[str], embeddings: dict[str, np.ndarray], cluster_of: dict[str, int],
+    members: dict[int, list[str]], own_ids: list[str], own_embs: np.ndarray,
+    own_weights: list[float], titles: dict[str, str],
+) -> dict[str, dict]:
+    """{paper: {"id", "title", "how"}} for the papers that have an honest reason.
+
+    A paper is matched within the interest it came from, so the reason agrees
+    with the interest's name beside it; a short-term pick (-1) is matched
+    against everything. `how` says what the reader did: saved, asked or opened.
+    Display only, from vectors the build already holds: nothing here reaches
+    the ranking, and a failure costs the reasons, not the feed.
+    """
+    try:
+        own = own_embs / (np.linalg.norm(own_embs, axis=1, keepdims=True) + 1e-10)
+        row = {pid: i for i, pid in enumerate(own_ids) if titles.get(pid)}
+        out: dict[str, dict] = {}
+        for aid in ids:
+            vec = embeddings.get(aid)
+            pool = [row[p] for p in (members.get(cluster_of.get(aid, -1)) or own_ids) if p in row]
+            if vec is None or not pool:
+                continue
+            sims = own[pool] @ (vec / (np.linalg.norm(vec) + 1e-10))
+            k = int(np.argmax(sims))
+            if float(sims[k]) < _BECAUSE_MIN:
+                continue
+            pid, weight = own_ids[pool[k]], own_weights[pool[k]]
+            out[aid] = {"id": pid, "title": titles[pid],
+                        "how": "saved" if weight >= db.TASTE_WEIGHTS["save"]
+                               else "asked" if weight >= db.TASTE_WEIGHTS["ask"] else "opened"}
+        return out
+    except Exception as e:  # pragma: no cover - reasons are decoration
+        errors.report("recommendations", "matching reasons to the reader's papers failed", e)
+        return {}
+
+
 # ── Exploration from ticked interests the clusters do not cover ─────────────
 
 _UNCOVERED_POOL = 30
@@ -1021,9 +1081,22 @@ async def _multi_interest_recommend(
             finally:
                 timing[key] = int((time.time() - t0) * 1000)
 
-        cand_vectors, cand_meta = await asyncio.gather(
+        # The reader's own papers too, where this container has not cached them
+        # (every one, after a deploy): their titles are the reasons a card
+        # gives, and they name the interests better than the candidates do.
+        async def _own_details() -> dict[str, dict]:
+            try:
+                cached = await db.get_cached_metadata_batch(aligned_ids)
+                missing = [pid for pid in aligned_ids if pid not in cached]
+                return {**(await turso_svc.fetch_metadata_batch(missing) if missing else {}), **cached}
+            except Exception as e:  # labels and reasons are decoration
+                errors.report("recommendations", "details of the reader's papers unavailable", e)
+                return {}
+
+        cand_vectors, cand_meta, saved_meta = await asyncio.gather(
             _timed("cand_vectors_ms", qdrant_svc.get_paper_vectors(candidate_ids)),
             _timed("cand_details_ms", turso_svc.fetch_metadata_batch(candidate_ids)),
+            _timed("own_details_ms", _own_details()),
         )
         cand_missing = [cid for cid in candidate_ids if cid not in cand_meta]
         if cand_missing:
@@ -1309,12 +1382,10 @@ async def _multi_interest_recommend(
         # Name each cluster so the feed can show WHICH interest a paper came
         # from. Labelled from the user's own saved papers where possible —
         # those define the interest; the retrieved candidates only approximate
-        # it. `get_cached_metadata_batch` is a local SQLite read, so this costs
-        # no network I/O in the hot path. Clusters whose saves were never
-        # cached fall back to their candidates' metadata.
+        # it. `saved_meta` was read beside the candidates' details above.
+        # Clusters whose saves have none fall back to their candidates' metadata.
         cluster_labels: dict[int, str] = {}
         try:
-            saved_meta = await db.get_cached_metadata_batch(aligned_ids)
             corpus: dict[int, list[dict]] = {}
             for c in clusters:
                 rows = [saved_meta[pid] for pid in c.paper_ids if pid in saved_meta]
@@ -1328,6 +1399,12 @@ async def _multi_interest_recommend(
             cluster_labels = label_clusters(corpus)
         except Exception as e:  # pragma: no cover - labels are decoration
             print(f"[recommendations] cluster labelling failed (non-fatal): {e}")
+
+        because = _closest_own_papers(
+            mmr_selected, dict(zip(reranked_ids, reranked_embs)), paper_cluster_map,
+            {c.cluster_idx: c.paper_ids for c in clusters},
+            aligned_ids, aligned_embs, aligned_weights,
+            {pid: m.get("title") or "" for pid, m in saved_meta.items()})
 
         paper_tags: dict[str, dict] = {}
         for aid in mmr_selected + explore_pool:
@@ -1361,6 +1438,8 @@ async def _multi_interest_recommend(
                 # feeds and not others is worse than one that is clearly a
                 # property of the clustered tier.
                 "match": round(float(qdrant_score_map.get(aid, 0.0)), 4),
+                "because": because.get(aid),
+                "explore_area": aid in uncovered,
             }
 
         timing["total_ms"] = int((time.time() - t0_total) * 1000)

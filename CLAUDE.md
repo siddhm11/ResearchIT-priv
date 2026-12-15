@@ -2,7 +2,7 @@
 
 > **Read this file first, every session, before touching anything else.** This file tells you which docs to trust, in what order, and the non-negotiable rules for this codebase. If you skip this file you will produce code that contradicts months of architectural research.
 >
-> **Last updated**: 2026-12-13
+> **Last updated**: 2026-12-16
 
 ---
 
@@ -90,7 +90,7 @@ These are the hard architectural commitments. **Violating any of these is a regr
 - **Recommendations use importance-weighted quota with a floor.** (Different queries — K medoid queries — over the same user. RRF would let the dominant cluster dominate; quota preserves minor interests.)
 - **Never use RRF to merge multi-medoid recommendation results.** This is the most common mistake to avoid in this codebase.
 - **Quota binds the SERVED order, not just the candidate pool.** Enforced at two points: `merge_quota_results` interleaves clusters on a proportional stride schedule (never concatenates their blocks), and `enforce_quota_on_ranking` re-derives the cross-cluster arrangement after rerank + MMR. Order *within* a cluster is the ranker's; order *across* clusters is quota's. Removing either point collapses a multi-interest feed to a single interest — see the 2026-08-16 entry in doc 06.
-- **The page layout must keep the served order too.** The two-column feed (`FEED_WIDE`) is a grid with `grid-auto-flow: row`, never `dense`, never CSS columns or two column containers; no card may sit above the card served before it (`tests/test_e2e_feed_v2.py`). See doc 06, 2026-10-19.
+- **The page layout must keep the served order too.** The two-column feed (`FEED_WIDE`) is a grid with `grid-auto-flow: row`, never `dense`, never CSS columns or two column containers; no card may sit above the card served before it (`tests/test_e2e_feed_v2.py`). See doc 06, 2026-10-19. With `FEED_LIST` the feed is one column of rows, same order (doc 06, 2026-12-16); a row's "because you saved ..." must name a paper that reader really saved, asked about or opened.
 - **Never let fusion order leak into a relevance signal.** `candidate_position` (reranker feature 1) is the index in the merged candidate list, and `position_inverse` (feature 35) carries a 0.10 weight in `heuristic_score`. Any merge that groups a cluster's papers together therefore hands that cluster a scoring bonus on top of its slots.
 - **Current status:** Recommendations use per-cluster quota fusion in `app/recommend/fusion.py` and `app/routers/recommendations.py`. `multi_interest_search()` remains only as a legacy helper; do not use it for new recommendation code.
 
@@ -156,7 +156,7 @@ If you find `alpha_long = 0.10` anywhere in code or config, it is a bug from doc
   took a correct 61/39 pool and selected 39/1, dumping 60 minority papers into the
   exploration pool where no later quota stage could recover them. See doc 06,
   2026-08-21.
-- Trending shelf (switch `TRENDING_SHELF`, `app/trending_shelf.py`): Hugging Face Daily Papers close to the reader's interests, in one block after the fourth card of page 1. It holds no feed slot, so it never enters quota, MMR or the served order; its cards log policy `trending_shelf_v1`. See doc 06, 2026-10-23.
+- Trending shelf (switch `TRENDING_SHELF`, `app/trending_shelf.py`): Hugging Face Daily Papers close to the reader's interests, in one block after the fourth card of page 1. It holds no feed slot, so it never enters quota, MMR or the served order; its cards log policy `trending_shelf_v1`. See doc 06, 2026-10-23. With `FEED_LIST` it is three title lines, logged as `trending_lines_v1` (doc 06, 2026-12-16).
 - Exploration: 2 serendipitous papers per page, drawn in `_build_page()`. The pool is starter papers from ticked interests that no cluster medoid covers (`_uncovered_interest_papers`), otherwise the far half of the reader's own candidates. Draws stay uniform so propensities hold.
 - Quota (3.1) handles cross-cluster diversity. MMR handles within-quota redundancy.
   This is a statement about WHERE each runs, not just what it is for.
@@ -224,7 +224,7 @@ Ranked-surface interactions must preserve available **`query_id`**, **`propensit
 - `propensity` (float): probability the serving policy chose to show this paper (1.0 for deterministic, `n_explore/pool_size` for exploration).
 - `policy_id` (string): identifies the pipeline version (`_RANKER_VERSION`).
 
-Card saves, passes and clicks also carry `layout` (`list` or `grid2`); split any position or CTR analysis by it, since two columns change how position relates to attention. Paper titles named in a search overview link to the paper (`app/overview_links.py`, added after escaping, never model markup); those links carry the search's `query_id` and the paper's rank with `sf=search_overview`, so their clicks never pass for result-list clicks.
+Card saves, passes and clicks also carry `layout` (`list`, `grid2` or `rows`); split any position or CTR analysis by it, since two columns change how position relates to attention. Paper titles named in a search overview link to the paper (`app/overview_links.py`, added after escaping, never model markup); those links carry the search's `query_id` and the paper's rank with `sf=search_overview`, so their clicks never pass for result-list clicks.
 
 The front page's week cards are a ranked surface too (`policy_id = welcome_top_v1`, logged to `feed_exposures`), and so are the ones on `/search` before a search (`search_start_v1`).
 
@@ -512,4 +512,4 @@ If a topic is too large for a 06 changelog entry, create `docs/research/07-[topi
 
 ---
 
-*Last updated: 2026-12-13. Update this date when CLAUDE.md changes.*
+*Last updated: 2026-12-16. Update this date when CLAUDE.md changes.*

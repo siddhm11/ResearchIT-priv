@@ -313,7 +313,8 @@
       if (isNaN(d)) return;
       var p = {};
       fmt.formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
-      el.textContent = p.weekday + ' ' + p.day + ' ' + p.month + ' ' + p.year;
+      el.textContent = p.weekday + ' ' + p.day + ' ' + p.month +
+        (el.hasAttribute('data-short') ? '' : ' ' + p.year);
     });
   }
   localDates();
@@ -610,6 +611,14 @@
   document.addEventListener('click', function (e) {
     var tab = e.target.closest && e.target.closest('[data-cardtab]');
     if (tab) { cardText(tab.closest('.pc'), tab.getAttribute('data-cardtab')); return; }
+    var more = e.target.closest && e.target.closest('[data-row-more]');
+    if (more) {
+      var text = document.getElementById(more.getAttribute('aria-controls'));
+      if (!text) return;
+      text.hidden = !text.hidden;
+      more.setAttribute('aria-expanded', text.hidden ? 'false' : 'true');
+      return;
+    }
     var why = e.target.closest && e.target.closest('[data-why]');
     if (why) {
       var panel = document.getElementById('why-' + why.getAttribute('data-why'));
@@ -629,7 +638,7 @@
      once. */
   function hideFigure(img) {
     if (!img || img.tagName !== 'IMG' || (img.getAttribute('src') || '').indexOf('/fig/') !== 0) return;
-    var box = img.closest('.pc-fig, .card-thumb, #sec-fig, .figs > button');
+    var box = img.closest('.pc-fig, .pr-fig, .card-thumb, #sec-fig, .figs > button');
     if (!box) return;
     box.hidden = true;
     var grid = box.parentNode && box.parentNode.classList.contains('figs') ? box.parentNode : null;
@@ -675,14 +684,17 @@
      columns too (doc 06, 2026-12-04); only the feed has the interest rail. */
   /* [data-grid2]: two columns laid out by CSS alone (a reading list's
      numbered rows); counted as grid2 for the interactions log, never packed. */
-  var GRID_SEL = '[data-wide-feed], [data-card-grid], [data-grid2]';
+  /* [data-rows]: the feed as one list of rows (FEED_LIST); never a grid. */
+  var GRID_SEL = '[data-wide-feed]:not([data-rows]), [data-card-grid], [data-grid2]';
   function gridOn() {
     return !!document.querySelector(GRID_SEL) && WIDE.matches;
   }
 
   /* Which layout an interaction happened in, for the interactions log: a grid
      changes how position relates to attention, so evaluation must split them. */
-  function currentLayout() { return gridOn() ? 'grid2' : 'list'; }
+  function currentLayout() {
+    return document.querySelector('[data-rows]') ? 'rows' : gridOn() ? 'grid2' : 'list';
+  }
 
   var spanObserver = 'ResizeObserver' in window ? new ResizeObserver(function (entries) {
     entries.forEach(function (e) { setSpan(e.target); });
@@ -695,7 +707,7 @@
   }
 
   function layoutFeed() {
-    document.querySelectorAll('[data-wide-feed] .feed, [data-card-grid] .fx-main .feed').forEach(function (feed) {
+    document.querySelectorAll('[data-wide-feed]:not([data-rows]) .feed, [data-card-grid] .fx-main .feed').forEach(function (feed) {
       Array.prototype.forEach.call(feed.children, function (el) {
         if (!el.classList.contains('card') && !el.classList.contains('shelf')) return;
         if (spanObserver && !el.hasAttribute('data-span')) { el.setAttribute('data-span', '1'); spanObserver.observe(el); }
@@ -713,11 +725,12 @@
   function railCounts() {
     var rail = document.getElementById('rail-ints');
     if (!rail) return;
-    var cards = feedCards(), order = [], counts = {}, tones = {};
+    var cards = feedCards(), order = [], counts = {}, tones = {}, names = {};
     cards.forEach(function (c) {
       var key = c.getAttribute('data-interest') || '';
       if (!key) return;
-      if (!(key in counts)) { order.push(key); counts[key] = 0; tones[key] = c.getAttribute('data-tone'); }
+      if (!(key in counts)) { order.push(key); counts[key] = 0; tones[key] = c.getAttribute('data-tone');
+        names[key] = c.getAttribute('data-interest-name') || (key === 'explore' ? 'Something different' : key); }
       counts[key] += 1;
     });
     order.sort(function (a, b) { return (a === 'explore') - (b === 'explore'); });
@@ -731,7 +744,7 @@
       b.className = 'rail-int' + (key === 'explore' ? ' is-explore' : ' tone-' + tones[key]);
       b.setAttribute('data-filter', key);
       b.setAttribute('aria-pressed', key === activeFilter ? 'true' : 'false');
-      b.textContent = key === 'explore' ? 'Something different' : key;     /* textContent: labels are data */
+      b.textContent = names[key];     /* textContent: labels are data */
       var n = document.createElement('span');
       n.className = 'n';
       n.textContent = counts[key];
@@ -746,6 +759,10 @@
       var on = !activeFilter || c.getAttribute('data-interest') === activeFilter;
       c.hidden = !on;
       if (on) shown += 1;
+    });
+    /* What belongs to no interest steps aside while one is picked. */
+    document.querySelectorAll('[data-rows] .tl, [data-rows] .pick, [data-rows] .pr-note').forEach(function (el) {
+      el.hidden = !!activeFilter;
     });
     var note = document.getElementById('filter-note');
     if (note) {

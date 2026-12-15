@@ -19,7 +19,7 @@
     is goal-directed by the same argument; an endless list also has no
     terminus, so it can never be finished, only abandoned.
   #}
-  {% if trending %}
+  {% if trending and not as_list %}
     <div class="notice" style="margin-bottom:.85rem">
       <span>
         {% if broad_discovery %}A broad starting selection. <a href="/interests">Choose your interests</a>
@@ -37,7 +37,7 @@
     path and reads it as a bad feed. `strength` is None once the full pipeline
     is running, so this block removes itself rather than becoming furniture.
   #}
-  {% if strength %}
+  {% if strength and not as_list %}
     <div class="strength">
       <span class="strength-bar" aria-hidden="true"><i style="width:{{ strength.pct }}%"></i></span>
       <span class="strength-text">
@@ -54,7 +54,8 @@
     which after allocate_quotas() IS its importance weight — the quota split
     made visible.
   #}
-  {% if interests and interests | length > 1 %}
+  {#- The list feed names every interest once, in the rail. -#}
+  {% if interests and interests | length > 1 and not as_list %}
     <div class="interests" role="list"
          aria-label="Interests represented in this feed">
       <span class="interests-label">Across</span>
@@ -67,6 +68,8 @@
   {% endif %}
 
   <div class="feed" id="feed">
+    {% if as_list and areas %}{% include "partials/pick_fields.html" %}
+    {% elif as_list and trending %}<p class="pr-note">Papers from the areas you picked. Save the ones that fit and the feed follows.</p>{% endif %}
     {% include "partials/rec_page.html" %}
   </div>
 {% else %}

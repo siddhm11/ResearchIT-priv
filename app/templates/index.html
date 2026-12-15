@@ -22,22 +22,32 @@
   preference; the feed itself in two columns from 1180 px, still one list in
   served order (see the FEED_WIDE notes in styles.css and app.js).
 #}
-<div class="wrap wrap--wide fx" data-wide-feed>
+{#- FEED_LIST: the same frame, one list of short rows instead of two columns
+    of cards (partials/paper_row.html; doc 06, 2026-12-16). -#}
+{% set as_list = feed_list(request) %}
+<div class="wrap wrap--wide fx{% if as_list %} fx--rows{% endif %}" data-wide-feed{% if as_list %} data-rows{% endif %}>
   <aside class="rail" aria-label="Feed controls">
     <header class="rail-head">
       <h1 class="rail-title">Your feed</h1>
+      {% if as_list %}
+      <span class="rail-date"><time class="local-date" data-short datetime="{{ issue_iso }}">{{ issue_date }}</time>{% if save_count %} · <a href="/saved">{{ save_count }} saved</a>{% endif %}</span>
+      {% else %}
       <span class="rail-date"><time class="local-date" datetime="{{ issue_iso }}">{{ issue_date }}</time> · No. {{ issue_number }}{% if save_count %} · {{ save_count }} saved{% endif %}</span>
       <button type="button" class="btn btn-quiet btn-sm"
               hx-get="/api/recommendations" hx-target="#rec-section" hx-swap="innerHTML">Discover more</button>
+      {% endif %}
     </header>
     <div class="rail-sec">
-      <h2>Your interests</h2>
+      {% if not as_list %}<h2>Your interests</h2>{% endif %}
       <div class="rail-ints" role="group" aria-label="Show papers from" id="rail-ints">
         <button type="button" class="rail-int is-all" data-filter="" aria-pressed="true">All papers<span class="n" data-count></span></button>
       </div>
-      <a href="/interests" class="rail-link">Edit interests</a>
-      <a href="/history?view=discovered" class="rail-link">Recent papers</a>
+      <div class="rail-links">
+        <a href="/interests" class="rail-link">Edit interests</a>
+        <a href="/history?view=discovered" class="rail-link">Recent papers</a>
+      </div>
     </div>
+    {% if not as_list %}
     <div class="rail-sec rail-sec--desk">
       <h2>Cards open on</h2>
       <div class="seg" role="group" aria-label="Cards open on">
@@ -46,6 +56,7 @@
       </div>
       <p class="rail-help">You can also switch each card on its own.</p>
     </div>
+    {% endif %}
   </aside>
   <section class="fx-main" aria-label="Papers">
     <p class="filter-note" id="filter-note" hidden></p>
@@ -53,8 +64,8 @@
          hx-get="/api/recommendations"
          hx-trigger="load"
          hx-swap="innerHTML">
-      {% set count = 4 %}
-      {% include "partials/skeleton.html" %}
+      {% set count = 5 if as_list else 4 %}
+      {% include ("partials/skeleton_rows.html" if as_list else "partials/skeleton.html") %}
     </div>
   </section>
 </div>

@@ -1,0 +1,13 @@
+{# Loading placeholder for the list feed: same shape as partials/paper_row.html. #}
+<div class="feed skel-feed" aria-hidden="true">
+  {% for i in range(count | default(5)) %}
+  <div class="pr pr--skel">
+    <div class="pr-why"><div class="skel skel-meta"></div></div>
+    <div class="pr-title"><div class="skel skel-title"></div></div>
+    <div class="pr-line"><div class="skel skel-text"></div><div class="skel skel-text-2"></div></div>
+    <div class="pr-fig"><div class="skel pr-plate"></div></div>
+    <div class="pr-foot"><div class="skel skel-auth"></div></div>
+  </div>
+  {% endfor %}
+</div>
+<span class="sr-only" role="status">Loading your papers…</span>

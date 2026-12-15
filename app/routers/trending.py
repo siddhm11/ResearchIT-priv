@@ -56,8 +56,13 @@ async def get_trending_shelf(
     except Exception as e:  # pragma: no cover - defensive
         errors.report("trending", "impression lookup failed", e)
         seen = set()
+    # The list feed shows three lines instead of six cards, logged under their
+    # own policy: a line and a card are not looked at the same way.
+    lines = features.feed_list(request)
+    policy = trending_shelf.LINES_POLICY_ID if lines else trending_shelf.POLICY_ID
     papers = await trending_shelf.shelf_for(user_id, exclude, labels=_feed_labels(after, user_id),
-                                            seen=seen, fallback=True)
+                                            seen=seen, fallback=True,
+                                            size=trending_shelf.LINES if lines else trending_shelf.SHELF_SIZE)
     if not papers:
         return HTMLResponse("")
     # What the shelf may call itself: close to your saves, in your areas only,
@@ -71,7 +76,7 @@ async def get_trending_shelf(
     query_id = str(uuid.uuid4())
     for position, p in enumerate(papers):
         p.update(query_id=query_id, position=position, propensity=1.0,
-                 policy_id=trending_shelf.POLICY_ID, ranker_version=trending_shelf.POLICY_ID,
+                 policy_id=policy, ranker_version=policy,
                  candidate_source=trending_shelf.CANDIDATE_SOURCE,
                  cluster_id=(p.get("interest") or {}).get("cluster_idx"))
     ids = [p["arxiv_id"] for p in papers]
@@ -85,9 +90,10 @@ async def get_trending_shelf(
             for p in papers])
     except Exception as e:  # pragma: no cover - analytics must not cost the shelf
         errors.report("trending", "shelf exposure write failed", e)
-    await card_data.add_figures(papers, request)
+    if not lines:
+        await card_data.add_figures(papers, request)
     runtime_stats.record("trending_shelf", {"request_ms": int((time.perf_counter() - t0) * 1000)})
-    return templates.TemplateResponse(request, "partials/trending_shelf.html",
+    return templates.TemplateResponse(request, "partials/trending_lines.html" if lines else "partials/trending_shelf.html",
                                       {"papers": papers, "query_id": query_id, "kind": kind,
                                        "first": bool(first), "source": trending_shelf.SOURCE,
                                        "trending_page": page})
