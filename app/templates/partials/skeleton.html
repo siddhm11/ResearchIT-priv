@@ -9,7 +9,7 @@
   this partial is shared: the search page was announcing "Loading
   recommendations…" to screen-reader users who were searching for a paper.
 #}
-<div class="feed" aria-hidden="true">
+<div class="feed skel-feed" aria-hidden="true">
   {% for i in range(count | default(3)) %}
     <div class="skel-card">
       <div class="skel skel-meta"></div>

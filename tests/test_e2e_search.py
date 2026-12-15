@@ -171,3 +171,33 @@ def test_the_start_page_fits_and_its_searches_open(browser, width):
         assert page.input_value("#search-q") == "LoRA fine-tuning" and errors == []
     finally:
         ctx.close()
+
+
+def test_back_to_an_earlier_search_keeps_its_own_results(browser):
+    """Found on the live site, 2026-12-15. A search not in memory opens as a page
+    that fetches its results. That instruction stayed on the results box, so Back
+    to a later search ran it again: the first search's papers under the second's
+    query."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    titles = "Array.from(document.querySelectorAll('#search-results .card-title')).map(t => t.innerText).join('|')"
+
+    def run(q):
+        before = page.evaluate(titles)
+        page.fill("#search-q", q)
+        with page.expect_response(lambda r: "/search?" in r.url):
+            page.press("#search-q", "Enter")
+        page.wait_for_function(f"b => {titles} !== b", arg=before)
+        return page.evaluate(titles)
+    try:
+        first = "leaked test questions " + uuid.uuid4().hex[:6]        # never searched: not in memory
+        page.goto(f"{BASE_URL}/search?q={first.replace(' ', '+')}", wait_until="networkidle")
+        assert page.locator("#search-results[data-search-deferred]").count() == 1
+        second, third = run("navigation"), run("attention")
+        assert second and third and second != third
+        page.go_back()
+        page.wait_for_timeout(2000)
+        assert page.input_value("#search-q") == "navigation"
+        assert page.evaluate(titles) == second
+    finally:
+        ctx.close()

@@ -93,3 +93,9 @@ def apply_preview_cookie(request, response) -> None:
                             httponly=True, samesite="lax")
     elif action == "clear":
         response.delete_cookie(PREVIEW_COOKIE)
+
+
+def feed_list(request=None) -> bool:
+    """The feed as one list of short rows (FEED_LIST). It lives in the wide
+    feed's frame, so it needs FEED_WIDE too."""
+    return visible("FEED_LIST", request) and visible("FEED_WIDE", request)

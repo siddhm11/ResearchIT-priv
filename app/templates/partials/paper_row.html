@@ -1,0 +1,67 @@
+{#
+  One paper in the list feed (switch FEED_LIST): why it is here, the title, the
+  paper in one sentence, who and when, a small figure at the side, and Save and
+  Pass. The abstract, the plain-terms summary and the outside links open in
+  place. Expects `paper` dressed by app/feed_rows.py, and `source`.
+
+  Hooks app.js and the interactions log rely on are the card's: class "card",
+  id "paper-<id>", data-arxiv-id, data-interest, the "actions-<id>" container,
+  and the title's §3.11 query string (built as in paper_card_v2.html).
+#}
+{% set source = source | default("search") %}
+{% set pid = paper.arxiv_id %}
+{% set why = paper.row_reason %}
+{% set authors_list = paper.authors | default("[]") | tojson_parse %}
+{% if not authors_list and paper.authors %}{% set authors_list = paper.authors.split(", ") %}{% endif %}
+{%- set _q = [] -%}
+{%- if paper.query_id %}{% set _ = _q.append("qid=" ~ paper.query_id) %}{% endif -%}
+{%- if paper.query_id %}{% set _ = _q.append("sf=" ~ source) %}{% endif -%}
+{%- if paper.position is not none %}{% set _ = _q.append("pos=" ~ (paper.position | default(0))) %}{% endif -%}
+{%- if paper.candidate_source %}{% set _ = _q.append("src=" ~ paper.candidate_source) %}{% endif -%}
+{%- if paper.propensity %}{% set _ = _q.append("prop=" ~ paper.propensity) %}{% endif -%}
+{%- if paper.policy_id %}{% set _ = _q.append("pol=" ~ paper.policy_id) %}{% endif -%}
+{% set href = "/p/" ~ pid ~ ("?" ~ (_q | join("&")) if _q else "") %}
+{% set f = paper.card_figure %}
+{% set has_more_text = paper.abstract or paper.card_plain %}
+
+<article class="card pr{% if why and why.tone >= 0 %} tone-{{ why.tone }}{% endif %}{% if not f %} pr--nofig{% endif %}"
+         id="paper-{{ pid }}" data-arxiv-id="{{ pid }}"
+         data-interest="{{ why.key if why else '' }}" data-interest-name="{{ why.label if why else '' }}"
+         data-tone="{{ why.tone if why else -1 }}">
+  {% if why %}
+  <p class="pr-why"{% if why.title %} title="{{ why.text }} “{{ why.title }}”"{% endif %}><b>{{ why.label }}</b>
+    <span>{{ why.text }}{% if why.title %} “{{ why.title }}”{% endif %}{% if paper.previously_shown %} · seen before{% endif %}</span></p>
+  {% endif %}
+  <a class="card-title pr-title" href="{{ href }}">{{ paper.row_title or paper.title }}</a>
+  {% if paper.row_line %}<p class="pr-line">{{ paper.row_line }}</p>{% endif %}
+  {% if f %}
+  <div class="pr-fig">
+    <a class="pr-plate" href="{{ href }}#sec-fig" aria-label="{{ f.label or 'Figure' }}: open the paper" title="{{ f.credit }}">
+      <img src="{{ f.url }}" alt="{{ f.label }}{% if f.label %}: {% endif %}{{ f.caption | truncate(140) }}"
+           {% if f.w and f.h %}width="{{ f.w }}" height="{{ f.h }}"{% endif %}
+           {% if (paper.position | default(99) | int) < 4 %}loading="eager" fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
+    </a>
+    <span class="pr-credit">{{ f.credit }}</span>
+  </div>
+  {% endif %}
+  {% if has_more_text %}
+  <div class="pr-more" id="more-{{ pid }}" hidden>
+    {% if paper.card_plain %}<h3>In plain terms</h3><p>{{ paper.card_plain }}</p><h3>Abstract</h3>{% endif %}
+    {% if paper.abstract %}<p>{{ paper.abstract }}</p>{% endif %}
+    <p class="pr-links">
+      <a href="https://arxiv.org/abs/{{ pid }}" target="_blank" rel="noopener">arXiv page ↗</a>
+      {% if space_app_url %}<a href="{{ space_paper_url(pid) }}" target="_blank" rel="noopener">See it in 3D ↗</a>{% endif %}
+    </p>
+  </div>
+  {% endif %}
+  <div class="pr-foot">
+    <span class="pr-meta">{% if authors_list %}{{ authors_list[0] }}{% if authors_list | length > 1 %} et al.{% endif %} · {% endif %}{{ paper.row_when }}
+      {%- if paper.card_code %} · <a href="{{ paper.card_code.repo }}" target="_blank" rel="noopener" title="Code for this paper on GitHub">Code{% if paper.card_code.stars %} ★ {{ paper.card_code.stars | commafy }}{% endif %}</a>{% endif %}</span>
+    {% if has_more_text %}
+    <button type="button" class="btn btn-sm btn-pass pr-open" data-row-more aria-expanded="false" aria-controls="more-{{ pid }}"><span class="o">Abstract</span><span class="c">Less</span></button>
+    {% endif %}
+    <div class="card-actions pr-actions" id="actions-{{ pid }}">
+      {% include "partials/action_buttons.html" %}
+    </div>
+  </div>
+</article>

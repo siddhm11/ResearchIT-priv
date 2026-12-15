@@ -43,7 +43,7 @@
   {% set source = "recommendation" %}
   {% set position = paper.position %}
   {# card_v2 (switch FEED_CARD_V2) picks the redesigned card; see app/card_data.py. #}
-  {% include ("partials/paper_card_v2.html" if card_v2 else "partials/paper_card.html") %}
+  {% include ("partials/paper_row.html" if as_list else "partials/paper_card_v2.html" if card_v2 else "partials/paper_card.html") %}
   {#- The trending shelf (app/trending_shelf.py) loads once these cards are on
       screen and replaces this placeholder, or removes it when it is empty. -#}
   {% if shelf_after and loop.index == shelf_after %}
@@ -65,7 +65,12 @@
      bounded one can be finished, and finishing is what makes triage feel
      worth doing. #}
   <div class="issue-end">
+    {% if as_list %}
+      <span class="note">That is all for now. Save a few and the next set is built around them.</span>
+      <button type="button" class="btn btn-quiet btn-sm" hx-get="/api/recommendations" hx-target="#rec-section" hx-swap="innerHTML show:window:top">New papers</button>
+    {% else %}
     <span class="mark">End of issue</span>
     <span class="note">Save a few and the next one is built around them.</span>
+    {% endif %}
   </div>
 {% endif %}

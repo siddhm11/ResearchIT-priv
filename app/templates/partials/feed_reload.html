@@ -1,0 +1,4 @@
+{# Placeholder rows that fetch a fresh feed over themselves. #}
+<div hx-get="/api/recommendations" hx-trigger="load" hx-target="#rec-section" hx-swap="innerHTML">
+  {% include "partials/skeleton_rows.html" %}
+</div>

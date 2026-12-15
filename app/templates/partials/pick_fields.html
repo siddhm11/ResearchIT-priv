@@ -1,0 +1,15 @@
+{#
+  A first visit to the list feed: pick fields without leaving it. Ticking only
+  marks; "Show papers" saves them and loads a feed for them, so choosing three
+  fields costs one reload, not three (POST /api/feed/areas).
+#}
+<form class="pick" hx-post="/api/feed/areas" hx-target="#rec-section" hx-swap="innerHTML">
+  <p class="pick-lead" id="pick-lead">Pick a few fields, or just save a paper you like. The feed follows from there.</p>
+  <div class="pick-chips" role="group" aria-labelledby="pick-lead">
+    {% for key, name in areas %}
+    <label class="pick-chip"><input type="checkbox" name="areas" value="{{ key }}"><span>{{ name }}</span></label>
+    {% endfor %}
+    <a class="pick-all" href="/interests">All fields</a>
+  </div>
+  <button type="submit" class="btn btn-sm btn-save pick-go">Show papers</button>
+</form>

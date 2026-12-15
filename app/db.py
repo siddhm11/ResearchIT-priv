@@ -548,7 +548,7 @@ _MIGRATION_PEOPLE = [
     "ALTER TABLE reader_days ADD COLUMN landing TEXT",
 ]
 
-LAYOUTS = ("list", "grid2")
+LAYOUTS = ("list", "grid2", "rows")      # rows: the list feed (FEED_LIST)
 
 
 def normalise_layout(value: str | None) -> str | None:

@@ -38,6 +38,7 @@ import hashlib
 import os
 import re
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import httpx
@@ -381,6 +382,29 @@ async def _generate_inline(source, src: str, paced: bool = False) -> None:
             runtime_stats.count("figure_failed")
 
 
+def _drop_if_blank(path: Path) -> bool:
+    """Delete a stored drawing that svg_clean now calls almost empty, and mark
+    it failed so cards move on to the paper's next figure. The store keeps
+    drawings made under earlier, looser rules."""
+    try:
+        blank = path.suffix == ".svg" and svg_clean.almost_empty(ET.fromstring(path.read_bytes()))
+    except (OSError, ET.ParseError):
+        return False
+    if blank:
+        path.unlink(missing_ok=True)
+        _write_atomic(path.with_suffix(".fail"), b"almost nothing drawn")
+    return blank
+
+
+async def _restore(arxiv_id: str, path: Path) -> bool:
+    """Bring back the stored copy of a figure, unless this container already
+    found it blank."""
+    if _failed_recently(path.with_suffix(".fail")):
+        return False
+    return (await figure_store.restore(arxiv_id, path.name, path)
+            and not await asyncio.to_thread(_drop_if_blank, path))
+
+
 async def thumbnail(arxiv_id: str, n: int, h8: str, ext: str = "webp",
                     paced: bool = False) -> tuple[Path | None, bytes | None]:
     """(cached file, or freshly made bytes) for a figure, or (None, None).
@@ -399,7 +423,7 @@ async def thumbnail(arxiv_id: str, n: int, h8: str, ext: str = "webp",
     if path.exists():
         return path, None
     # A deploy wiped the cache: a stored copy beats going back to arXiv.
-    if await figure_store.restore(arxiv_id, path.name, path):
+    if await _restore(arxiv_id, path):
         return path, None
     if _failed_recently(path.with_suffix(".fail")):
         return None, None
@@ -461,7 +485,7 @@ async def prepare(source, n: int, background: bool = False, before_fetch=None) -
     path = _cache_path(source.arxiv_id, m.group(0))
     if path.exists():
         return True
-    if await figure_store.restore(source.arxiv_id, path.name, path):
+    if await _restore(source.arxiv_id, path):
         return True                                   # no arXiv request, no budget spent
     if _failed_recently(path.with_suffix(".fail")):
         return False

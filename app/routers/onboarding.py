@@ -7,11 +7,12 @@ POST /api/onboarding/describe       → suggest areas for a described interest (
 GET  /api/onboarding/seed-search    → search for seed papers (HTMX partial)
 POST /api/onboarding/complete       → mark done, redirect to /
 POST /api/onboarding/skip           → mark done (no categories), redirect to /
+POST /api/feed/areas                → fields ticked inside a first-visit feed
 """
 import uuid
 from fastapi import APIRouter, Request, Cookie, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from app import db, discovery_svc
+from app import bots, db, discovery_svc
 from app.config import AREA_COVERAGE_NOTES, COOKIE_NAME, COOKIE_MAX_AGE, CATEGORY_GROUPS
 from app.templates_env import templates
 
@@ -248,6 +249,24 @@ async def complete_onboarding(
     user_id = user_id or str(uuid.uuid4())
     await db.complete_onboarding(user_id)
     resp = RedirectResponse("/", status_code=303)
+    resp.set_cookie(COOKIE_NAME, user_id, max_age=COOKIE_MAX_AGE, httponly=True)
+    return resp
+
+
+@router.post("/api/feed/areas", response_class=HTMLResponse)
+async def pick_feed_areas(
+    request: Request,
+    user_id: str | None = Cookie(default=None, alias=COOKIE_NAME),
+):
+    """Fields ticked inside a first-visit feed (partials/pick_fields.html): save
+    them, then have the page load a feed for them. Nothing ticked just reloads."""
+    if bots.is_bot(request):
+        return HTMLResponse("", status_code=204)
+    user_id = user_id or str(uuid.uuid4())
+    valid = _validated_categories((await request.form()).getlist("areas"))
+    if valid:
+        await db.save_onboarding_categories(user_id, valid)
+    resp = templates.TemplateResponse(request, "partials/feed_reload.html", {"count": 5})
     resp.set_cookie(COOKIE_NAME, user_id, max_age=COOKIE_MAX_AGE, httponly=True)
     return resp
 

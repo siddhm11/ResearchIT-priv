@@ -232,3 +232,70 @@ def test_a_card_figure_that_cannot_be_made_is_hidden(browser):
     finally:
         ctx.close()
 
+
+
+# ── Found on the live site in Chrome, 2026-12-15 ─────────────────────────────
+
+LOADER = ('<button type="button" class="feed-more" hx-get="/api/recommendations?page=2&amp;query_id=e2e" '
+          'hx-trigger="click" hx-target="this" hx-swap="outerHTML"><span class="label">More papers</span></button>')
+
+
+def test_scrolling_loads_the_second_page(browser):
+    """The loader was clicked as the first page landed: the cards had no row spans
+    yet, so it sat near the top of the window, htmx hadn't wired it, the click was
+    lost and it was never watched again. A wide feed stopped at ten papers."""
+    ctx, page = feed(browser, 1440, 600)
+    asked = []
+
+    def answer(route):
+        if "page=2" in route.request.url:
+            asked.append(route.request.url)
+            return route.fulfill(content_type="text/html", body='<p id="page-two">second page</p>')
+        first = route.fetch().text()                 # the seeded world is one page long: add a loader
+        head, tail = first.rsplit("</article>", 1)
+        return route.fulfill(content_type="text/html", body=f"{head}</article>{LOADER}{tail}")
+    try:
+        page.route("**/api/recommendations*", answer)
+        page.reload(wait_until="networkidle")
+        page.wait_for_selector(".feed-more")
+        page.wait_for_timeout(400)
+        assert asked == []                           # far below the window: nothing to load yet
+        page.mouse.move(800, 300)
+        page.mouse.wheel(0, 20_000)
+        page.wait_for_selector("#page-two", timeout=5000)
+        assert len(asked) == 1
+    finally:
+        ctx.close()
+
+
+def test_a_passed_card_leaves_at_once_and_undo_brings_it_back(browser):
+    ctx, page = feed(browser, 1440)
+    try:
+        card = page.locator("[data-wide-feed] .card.pc").nth(1)
+        tall = card.bounding_box()["height"]
+        card.locator("[data-dismiss]").click()
+        page.wait_for_timeout(600)
+        assert card.evaluate("c => getComputedStyle(c).opacity") == "0"
+        assert card.evaluate("c => c.offsetHeight") < 10
+        page.click(".toast .undo")
+        page.wait_for_timeout(600)
+        assert card.evaluate("c => getComputedStyle(c).opacity") == "1"
+        assert abs(card.bounding_box()["height"] - tall) < 2
+    finally:
+        ctx.close()
+
+
+def test_loading_placeholders_do_not_pile_up(browser):
+    ctx, page = feed(browser, 1440)
+    try:
+        page.route("**/api/recommendations*", lambda route: None)       # never answered: stay on the placeholders
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector(".skel-card")
+        rects = page.evaluate("""() => Array.from(document.querySelectorAll('.skel-card')).map(c => {
+            const r = c.getBoundingClientRect(); return {x: r.left, y: r.top, w: r.width, h: r.height}; })""")
+        assert len(rects) == 4
+        for i, a in enumerate(rects):
+            for b in rects[i + 1:]:
+                assert not overlaps(a, b), (a, b)
+    finally:
+        ctx.close()
