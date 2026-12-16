@@ -38,7 +38,7 @@
     {%- if paper.row_people %} · {{ paper.row_people }}{% endif %}</p>
   {% if paper.row_line %}<p class="pr-line">{{ paper.row_line }}{% if paper.row_ai %} <small class="pr-ai" title="Written by AI from the paper's abstract, so it can be wrong.">AI summary</small>{% endif %}</p>{% endif %}
   {% if f %}
-  <div class="pr-fig">
+  <div class="pr-fig"{% if f.w and f.h %} style="--ar:{{ (f.w / f.h) | round(3) }}"{% endif %}>
     <a class="pr-plate" href="{{ href }}#sec-fig" aria-label="{{ f.label or 'Figure' }}: open the paper" title="{{ f.credit }}">
       <img src="{{ f.url }}" alt="{{ f.label }}{% if f.label %}: {% endif %}{{ f.caption | truncate(140) }}"
            {% if f.w and f.h %}width="{{ f.w }}" height="{{ f.h }}"{% endif %}

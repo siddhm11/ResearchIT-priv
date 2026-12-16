@@ -90,13 +90,20 @@ def test_a_laptop_screen_holds_two_whole_papers_and_the_start_of_a_third(browser
 @pytest.mark.parametrize("width", [1440, 820, 390])
 def test_a_row_reads_down_one_edge_and_its_sentence_is_never_cut(browser, width):
     ctx, page = feed(browser, width=width)
+    fig_lefts = set()
     for r in page.evaluate("""() => [...document.querySelectorAll('.card.pr')].map(c => {
         const box = s => { const e = c.querySelector(s); return e && !e.closest('[hidden]') ? e.getBoundingClientRect() : null; };
         const line = c.querySelector('.pr-line'), parts = ['.pr-why', '.pr-title', '.pr-meta', '.pr-line', '.pr-foot'].map(box).filter(Boolean);
         return {lefts: [...new Set(parts.map(b => Math.round(b.left)))], tops: parts.map(b => b.top),
-                cut: line ? line.scrollHeight - line.clientHeight : 0, fig: (box('.pr-fig') || {}).width || 0}; })"""):
+                cut: line ? line.scrollHeight - line.clientHeight : 0, fig: box('.pr-fig'), card: c.getBoundingClientRect(),
+                foot: box('.pr-foot')}; })"""):
         assert len(r["lefts"]) == 1 and r["tops"] == sorted(r["tops"]) and r["cut"] <= 1
-        assert not r["fig"] or r["fig"] >= 235
+        if r["fig"]:
+            assert r["fig"]["width"] >= 175 and r["fig"]["right"] <= r["card"]["right"]
+            fig_lefts.add(round(r["fig"]["left"]))
+        else:                                              # no empty column where a figure would be
+            assert r["foot"]["right"] > r["card"]["right"] - 40
+    assert len(fig_lefts) <= 1                             # figures start on one edge too
     ctx.close()
 
 
