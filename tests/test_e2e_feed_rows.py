@@ -79,6 +79,24 @@ def test_rows_run_down_one_column_in_served_order(browser, width):
     ctx.close()
 
 
+@pytest.mark.parametrize("width,gap", [(1440, 28), (820, 28), (390, 17.6)])
+def test_papers_are_separate_cards_of_one_width_with_one_gap(browser, width, gap):
+    """Trending may sit between two cards; every other pair is one clear gap apart,
+    also when the filter has hidden the cards between them."""
+    ctx, page = feed(browser, width=width)
+    page.wait_for_timeout(500)
+    sizes = """() => { const all = [...document.querySelectorAll('[data-rows] .feed > *')]
+        .filter(e => e.getClientRects().length && getComputedStyle(e).position !== 'absolute').map(e => e.getBoundingClientRect());
+        return {w: [...new Set(all.map(r => Math.round(r.width)))], gaps: all.slice(1).map((r, i) => r.top - all[i].bottom),
+                top: all[0].top - document.querySelector('[data-rows] .feed').getBoundingClientRect().top}; }"""
+    for step in ("all", "one interest"):
+        got = page.evaluate(sizes)
+        assert len(got["w"]) == 1 and abs(got["top"]) < 1, (step, got)
+        assert all(abs(g - gap) < 1 for g in got["gaps"]), (step, got)
+        page.locator("#rail-ints [data-filter]:not(.is-all)").first.click()
+    ctx.close()
+
+
 def test_a_laptop_screen_holds_two_whole_papers_and_the_start_of_a_third(browser):
     """Figures big enough to read cost a row: the first list, with stamps, held four."""
     ctx, page = feed(browser)
