@@ -2007,8 +2007,8 @@ a.src:hover { text-decoration: underline; }
 .fx--rows .feed > * { align-self: stretch; margin: 0; min-width: 0; }
 .fx--rows .feed > .shelf-slot { position: absolute; }
 .pr.card, .pr--skel { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 23rem; column-gap: 2.25rem; row-gap: .4rem;
-  grid-template-areas: "why fig" "title fig" "meta fig" "line fig" "foot fig" "more more"; grid-template-rows: auto auto auto auto 1fr auto;
-  padding: 1.75rem 1.75rem 1.5rem; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-1); background: var(--surface); }
+  grid-template-areas: "why why" "title fig" "meta fig" "line fig" "foot fig" "more more"; grid-template-rows: auto auto auto auto 1fr auto;
+  padding: 1.35rem 1.75rem 1.1rem; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-1); background: var(--surface); }
 /* Without a figure the words keep their edge and a readable length. */
 .pr--nofig.card { grid-template-columns: minmax(0, 1fr); grid-template-areas: "why" "title" "meta" "line" "foot" "more"; }
 .pr.card:has(> .pr-fig[hidden]) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "why" "title" "meta" "line" "foot" "more"; }
@@ -2017,22 +2017,23 @@ a.src:hover { text-decoration: underline; }
 /* A passed card closes its gap as well as itself. */
 .fx--rows .feed .card.is-leaving { animation: row-leave .18s ease forwards; }
 @keyframes row-leave { to { opacity: 0; transform: translateX(-8px); max-height: 0; padding-block: 0; border-width: 0; margin-bottom: calc(-1 * var(--row-gap)); } }
-/* Two lines, so the reader's own paper can be recognised; one cut it to "Evalua…". */
-.pr-why { grid-area: why; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin: 0; min-width: 0; font-size: .8rem; line-height: 1.45; color: var(--text-3); }
+/* It runs across the whole card, over the figure too, so the reason and the
+   reader's own paper fit on one line, and the title and the figure start level.
+   Phones get a second line; one cut the paper to "Evalua…". */
+.pr-why { grid-area: why; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; margin: 0; min-width: 0; font-size: .8rem; line-height: 1.45; color: var(--text-3); }
 .pr-why::before { content: ""; display: inline-block; width: .5rem; height: .5rem; margin-right: .4rem; vertical-align: .06em; border-radius: 50%; background: var(--tone, var(--text-3)); }
 .pr-why b { font-weight: 620; color: var(--tone, var(--text-2)); }
 .pr[data-interest="recent"] { --tone: var(--accent-2); }
 .fx--rows .pr .pr-title { grid-area: title; margin: 0; font-size: 1.5rem; line-height: 1.2; letter-spacing: -.012em; text-wrap: pretty; }
 .pr-line { grid-area: line; margin: .35rem 0 0; max-width: 66ch; font-family: var(--font-read); font-size: 1.12rem; line-height: 1.5; color: var(--text); text-wrap: pretty; overflow-wrap: anywhere; }
 .pr-ai { font-family: var(--font-ui); font-size: .72rem; color: var(--text-3); white-space: nowrap; cursor: help; }
-/* The frame takes the figure's own shape (--ar, from its stored size, so nothing
-   moves when it loads): a wide plot fills the column, a square one is narrower,
-   and neither floats in an empty box. The column itself is fixed, so text and
-   figures start at the same two edges on every row. Multiply drops the figure's white paper
+/* Every frame is as wide as its column, so the pictures line up on both sides all
+   the way down; the height follows the figure's own shape (--ar, from its stored
+   size, so nothing moves when it loads) up to a cap. Multiply drops the figure's white paper
    into the plate, which is a little darker at night. */
-.pr-fig { grid-area: fig; align-self: start; width: min(100%, calc(15rem * var(--ar, 1.6) + 1.2rem)); min-width: 11rem; }
+.pr-fig { grid-area: fig; align-self: start; margin-top: .25rem; min-width: 0; }
 .pr-plate { display: block; padding: .6rem; border-radius: var(--radius-sm); background: var(--fig-plate); border: 1px solid var(--border); overflow: hidden; }
-.pr-plate img { display: block; width: 100%; height: auto; aspect-ratio: var(--ar, 1.6); max-height: 15rem; object-fit: contain; mix-blend-mode: multiply; }
+.pr-plate img { display: block; width: 100%; height: auto; aspect-ratio: var(--ar, 1.6); min-height: 7.5rem; max-height: 13.5rem; object-fit: contain; mix-blend-mode: multiply; }
 .fx--rows { --fig-plate: #FBF8F2; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fx--rows { --fig-plate: var(--plate); } }
 :root[data-theme="dark"] .fx--rows { --fig-plate: var(--plate); }
@@ -2098,7 +2099,9 @@ a.src:hover { text-decoration: underline; }
   .fx--rows .rail { gap: .55rem; margin-bottom: .75rem; }
   .fx--rows .rail-head { align-items: baseline; }
   .fx--rows .rail-title { font-size: 1.45rem; }
-  .fx--rows .rail-links { margin-top: .1rem; }
+  /* On the title's line, so they do not cost the first paper a row. */
+  .fx--rows .rail { position: relative; }
+  .fx--rows .rail-links { position: absolute; top: .45rem; right: 0; margin: 0; }
   .fx--rows .rail-link { padding-left: 0; }
 }
 @media (min-width: 721px) and (max-width: 1099px) { .pr.card, .pr--skel { column-gap: 1.5rem; padding: 1.5rem 1.4rem 1.25rem; }
@@ -2107,11 +2110,13 @@ a.src:hover { text-decoration: underline; }
    shrinks to a stamp; its height is capped so a row stays about half a screen. */
 @media (max-width: 720px) {
   .fx--rows { --row-gap: 1.1rem; }
+  .fx--rows .rail-date { display: none; }
+  .pr-why { -webkit-line-clamp: 2; line-clamp: 2; }
   .pr.card, .pr--skel, .pr--nofig.card, .pr.card:has(> .pr-fig[hidden]) { grid-template-columns: minmax(0, 1fr); row-gap: .35rem; padding: 1.1rem 1rem .75rem;
     grid-template-areas: "why" "title" "meta" "line" "fig" "foot" "more"; grid-template-rows: none; }
   .fx--rows .pr .pr-title { font-size: 1.24rem; }
   .pr-line { font-size: 1.03rem; }
-  .pr-fig { justify-self: stretch; width: auto; padding-top: .4rem; min-width: 0; }
+  .pr-fig { margin-top: 0; padding-top: .4rem; }
   .pr-plate img { max-height: 13rem; }
   .pr-foot { padding-top: .25rem; }
   .pr-foot .btn { min-height: 2.5rem; }

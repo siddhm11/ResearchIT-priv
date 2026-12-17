@@ -97,6 +97,27 @@ def test_papers_are_separate_cards_of_one_width_with_one_gap(browser, width, gap
     ctx.close()
 
 
+@pytest.mark.parametrize("width", [1440, 820])
+def test_pictures_line_up_down_the_page_and_start_level_with_the_title(browser, width):
+    ctx, page = feed(browser, width=width)
+    page.wait_for_timeout(500)
+    got = page.evaluate("""() => [...document.querySelectorAll('.card.pr')].filter(c => c.querySelector('.pr-fig:not([hidden])')).map(c => {
+        const r = s => c.querySelector(s).getBoundingClientRect(), f = r('.pr-plate'), t = r('.pr-title'), w = r('.pr-why');
+        return {x: Math.round(f.left), right: Math.round(f.right), level: f.top - t.top, why: w.height, over: w.right - f.left}; })""")
+    assert len(got) >= 2
+    assert len({(g["x"], g["right"]) for g in got}) == 1, got                             # one left edge, one right edge
+    assert all(abs(g["level"]) <= 8 and g["why"] < 26 and g["over"] > 0 for g in got), got  # reason: one line, above both
+    ctx.close()
+
+
+def test_on_a_phone_the_links_share_the_title_line(browser):
+    ctx, page = feed(browser, width=320)
+    title, links, chips = (page.locator(s).bounding_box() for s in (".rail-title", ".rail-links", "#rail-ints"))
+    assert title["x"] + title["width"] <= links["x"] and links["y"] + links["height"] <= chips["y"]
+    assert links["y"] < title["y"] + title["height"]
+    ctx.close()
+
+
 def test_a_laptop_screen_holds_two_whole_papers_and_the_start_of_a_third(browser):
     """Figures big enough to read cost a row: the first list, with stamps, held four."""
     ctx, page = feed(browser)
