@@ -75,3 +75,67 @@ def test_candidates_are_starter_first_pages_then_trending(monkeypatch):
     got = asyncio.run(plain_prewarm.candidates())
     assert got[:6] == [f"ml-{i}" for i in range(6)] and got[6:12] == [f"cv-{i}" for i in range(6)]
     assert got[12:] == ["strong", "weak"]                       # by strength, no repeats
+
+
+# ── one-sentence takeaways (app/takeaways.py) ────────────────────────────────
+
+@pytest.fixture
+def takes(world, monkeypatch):
+    from app import takeaways
+    monkeypatch.setenv("FEED_LIST", "on")
+    monkeypatch.setattr(takeaways, "_declined", set())
+    plain_prewarm._queue.clear()
+    asked, outcome = [], {}
+
+    async def write(arxiv_id, title, abstract):
+        asked.append(arxiv_id)
+        return outcome.get(arxiv_id, ("A finding in one sentence.", "model-a"))
+    monkeypatch.setattr(takeaways, "write", write)
+    return world[0], asked, outcome
+
+
+def test_queued_papers_get_one_takeaway_each(takes):
+    ids, asked, _ = takes
+    plain_prewarm.queue_takeaways(ids[:3] + ids[:1])
+    assert asyncio.run(plain_prewarm.drain()) == 3 and not plain_prewarm._queue
+    plain_prewarm.queue_takeaways(ids[:3])
+    assert asyncio.run(plain_prewarm.drain()) == 0 and asked == ids[:3]      # stored: not asked again
+    assert asyncio.run(db.get_explanation(f"t1:{ids[0]}")) == "A finding in one sentence."
+
+
+def test_takeaways_and_plain_lines_share_one_daily_cap(takes, monkeypatch):
+    ids, asked, outcome = takes
+    monkeypatch.setattr(plain_prewarm, "DAILY_MAX", 3)
+    outcome[ids[0]] = (None, "model-a")                                     # declined, but it spent a call
+    plain_prewarm.queue_takeaways(ids[:2])
+    asyncio.run(plain_prewarm.drain())
+    assert plain_prewarm.stats()["left_today"] == 1
+    assert asyncio.run(plain_prewarm.run_once()) == 1
+
+
+def test_three_failed_calls_stop_the_takeaways(takes):
+    ids, asked, outcome = takes
+    outcome.update({a: (None, None) for a in ids})
+    assert asyncio.run(plain_prewarm.write_takeaways(ids)) == 0 and len(asked) == 3
+    assert plain_prewarm.stats()["left_today"] == plain_prewarm.DAILY_MAX
+
+
+def test_nothing_is_queued_while_the_list_feed_is_off(takes, monkeypatch):
+    monkeypatch.setenv("FEED_LIST", "off")
+    plain_prewarm.queue_takeaways(takes[0])
+    assert not plain_prewarm._queue
+
+
+def test_half_an_abstract_gets_no_takeaway(takes, monkeypatch):
+    from app import abstract_svc
+    ids, asked, _ = takes
+
+    async def meta(want):
+        return {a: {"arxiv_id": a, "title": "T", "abstract": "x" * 499 + " cut of"} for a in want}
+
+    async def none(aid, timeout=0):
+        return None
+    monkeypatch.setattr(turso_svc, "fetch_metadata_batch", meta)
+    monkeypatch.setattr(abstract_svc, "ensure", none)
+    monkeypatch.setattr(abstract_svc, "is_truncated", lambda a: True)
+    assert asyncio.run(plain_prewarm.write_takeaways(ids)) == 0 and not asked

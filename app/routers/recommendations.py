@@ -24,7 +24,7 @@ from collections import OrderedDict
 import numpy as np
 from fastapi import APIRouter, Request, Cookie
 from fastapi.responses import HTMLResponse
-from app import bots, card_data, config, db, discovery_svc, errors, feed_rows, features, figure_prewarm, qdrant_svc, arxiv_svc, runtime_stats, trending_shelf, turso_svc, user_state as us
+from app import bots, card_data, config, db, discovery_svc, errors, feed_rows, features, figure_prewarm, plain_prewarm, qdrant_svc, arxiv_svc, runtime_stats, trending_shelf, turso_svc, user_state as us
 from app.config import (
     COOKIE_NAME, COOKIE_MAX_AGE, REC_LIMIT, REC_MIN_POSITIVES, CLUSTER_POSITIVE_LIMIT,
     CATEGORY_GROUPS, DEFAULT_TRENDING_CATEGORIES,
@@ -419,6 +419,8 @@ async def _serve_recommendations(
         # shown rarely comes back. Queue them ahead, once per pool.
         if built:
             await figure_prewarm.queue_ahead(_unserved(entry, seen, figure_prewarm.READ_AHEAD))
+            if as_list:
+                plain_prewarm.queue_takeaways(_unserved(entry, seen, plain_prewarm.READ_AHEAD))
 
     ctx = {
         "card_v2": card_v2,

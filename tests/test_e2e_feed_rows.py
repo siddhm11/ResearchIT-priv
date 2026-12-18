@@ -79,9 +79,70 @@ def test_rows_run_down_one_column_in_served_order(browser, width):
     ctx.close()
 
 
-def test_four_papers_fit_on_a_laptop_screen(browser):
+@pytest.mark.parametrize("width,gap", [(1440, 28), (820, 28), (390, 17.6)])
+def test_papers_are_separate_cards_of_one_width_with_one_gap(browser, width, gap):
+    """Trending may sit between two cards; every other pair is one clear gap apart,
+    also when the filter has hidden the cards between them."""
+    ctx, page = feed(browser, width=width)
+    page.wait_for_timeout(500)
+    sizes = """() => { const all = [...document.querySelectorAll('[data-rows] .feed > *')]
+        .filter(e => e.getClientRects().length && getComputedStyle(e).position !== 'absolute').map(e => e.getBoundingClientRect());
+        return {w: [...new Set(all.map(r => Math.round(r.width)))], gaps: all.slice(1).map((r, i) => r.top - all[i].bottom),
+                top: all[0].top - document.querySelector('[data-rows] .feed').getBoundingClientRect().top}; }"""
+    for step in ("all", "one interest"):
+        got = page.evaluate(sizes)
+        assert len(got["w"]) == 1 and abs(got["top"]) < 1, (step, got)
+        assert all(abs(g - gap) < 1 for g in got["gaps"]), (step, got)
+        page.locator("#rail-ints [data-filter]:not(.is-all)").first.click()
+    ctx.close()
+
+
+@pytest.mark.parametrize("width", [1440, 820])
+def test_pictures_line_up_down_the_page_and_start_level_with_the_title(browser, width):
+    ctx, page = feed(browser, width=width)
+    page.wait_for_timeout(500)
+    got = page.evaluate("""() => [...document.querySelectorAll('.card.pr')].filter(c => c.querySelector('.pr-fig:not([hidden])')).map(c => {
+        const r = s => c.querySelector(s).getBoundingClientRect(), f = r('.pr-plate'), t = r('.pr-title'), w = r('.pr-why');
+        return {x: Math.round(f.left), right: Math.round(f.right), level: f.top - t.top, why: w.height, over: w.right - f.left}; })""")
+    assert len(got) >= 2
+    assert len({(g["x"], g["right"]) for g in got}) == 1, got                             # one left edge, one right edge
+    assert all(abs(g["level"]) <= 8 and g["why"] < 26 and g["over"] > 0 for g in got), got  # reason: one line, above both
+    ctx.close()
+
+
+def test_on_a_phone_the_links_share_the_title_line(browser):
+    ctx, page = feed(browser, width=320)
+    title, links, chips = (page.locator(s).bounding_box() for s in (".rail-title", ".rail-links", "#rail-ints"))
+    assert title["x"] + title["width"] <= links["x"] and links["y"] + links["height"] <= chips["y"]
+    assert links["y"] < title["y"] + title["height"]
+    ctx.close()
+
+
+def test_a_laptop_screen_holds_two_whole_papers_and_the_start_of_a_third(browser):
+    """Figures big enough to read cost a row: the first list, with stamps, held four."""
     ctx, page = feed(browser)
-    assert sum(1 for r in rows(page) if r["y"] + r["h"] <= 900) >= 4
+    got = rows(page)
+    assert sum(1 for r in got if r["y"] + r["h"] <= 900) >= 2 and sum(1 for r in got if r["y"] + 80 <= 900) >= 3
+    ctx.close()
+
+
+@pytest.mark.parametrize("width", [1440, 820, 390])
+def test_a_row_reads_down_one_edge_and_its_sentence_is_never_cut(browser, width):
+    ctx, page = feed(browser, width=width)
+    fig_lefts = set()
+    for r in page.evaluate("""() => [...document.querySelectorAll('.card.pr')].map(c => {
+        const box = s => { const e = c.querySelector(s); return e && !e.closest('[hidden]') ? e.getBoundingClientRect() : null; };
+        const line = c.querySelector('.pr-line'), parts = ['.pr-why', '.pr-title', '.pr-meta', '.pr-line', '.pr-foot'].map(box).filter(Boolean);
+        return {lefts: [...new Set(parts.map(b => Math.round(b.left)))], tops: parts.map(b => b.top),
+                cut: line ? line.scrollHeight - line.clientHeight : 0, fig: box('.pr-fig'), card: c.getBoundingClientRect(),
+                foot: box('.pr-foot')}; })"""):
+        assert len(r["lefts"]) == 1 and r["tops"] == sorted(r["tops"]) and r["cut"] <= 1
+        if r["fig"]:
+            assert r["fig"]["width"] >= 175 and r["fig"]["right"] <= r["card"]["right"]
+            fig_lefts.add(round(r["fig"]["left"]))
+        else:                                              # no empty column where a figure would be
+            assert r["foot"]["right"] > r["card"]["right"] - 40
+    assert len(fig_lefts) <= 1                             # figures start on one edge too
     ctx.close()
 
 
@@ -102,13 +163,13 @@ def test_the_abstract_opens_in_place_and_closes(browser):
 def test_save_logs_the_rows_layout_and_the_button_stays_put(browser):
     ctx, page = feed(browser)
     card = page.locator(".card.pr").first
-    right = lambda: card.locator(".pr-actions").evaluate("e => Math.round(e.getBoundingClientRect().right)")
-    before = right()
+    left = lambda: card.locator(".pr-actions").evaluate("e => Math.round(e.getBoundingClientRect().left)")
+    before = left()
     with page.expect_request("**/save") as req:
         card.locator(".btn-save").click()
     assert "layout=rows" in req.value.post_data
     card.locator(".btn-saved").wait_for()
-    assert right() == before
+    assert left() == before
     assert card.locator("[data-row-more]").is_visible()                                  # the swap left it alone
     ctx.close()
 

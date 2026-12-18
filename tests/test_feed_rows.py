@@ -43,7 +43,7 @@ def row(**changes):
 
 def test_the_line_is_the_sentence_that_says_what_the_paper_does():
     assert feed_rows.key_sentence(PAPER["title"], PAPER["abstract"]) == \
-        "We introduce SatNav, a benchmark of 118,494 navigation tasks built from satellite photos."
+        "A benchmark of 118,494 navigation tasks built from satellite photos."
 
 
 @pytest.mark.parametrize("abstract, line", [
@@ -223,7 +223,7 @@ async def test_rows_is_a_layout_the_log_keeps():
     assert db.normalise_layout("rows") == "rows" and db.normalise_layout("x") is None
 
 
-def test_trending_is_three_lines_with_their_own_policy(starters, monkeypatch):
+def test_trending_is_one_row_of_the_same_cards(starters, monkeypatch):
     from app import trending_shelf as ts
     sizes = []
 
@@ -237,12 +237,52 @@ def test_trending_is_three_lines_with_their_own_policy(starters, monkeypatch):
     async def record(rows):
         written.extend(rows)
     with client() as c, patch.object(db, "record_exposures", record):
-        html = c.get("/api/trending-shelf").text
+        rows = c.get("/api/trending-shelf").text
         monkeypatch.setenv("FEED_LIST", "off")
         cards = c.get("/api/trending-shelf").text
-    assert sizes == [3, 6] and html.count("<li>") == 3 and "pol=trending_lines_v1" in html
-    assert {w["policy_id"] for w in written[:3]} == {"trending_lines_v1"}
-    assert {w["policy_id"] for w in written[3:]} == {"trending_shelf_v1"} and "shelf-card" in cards
+    assert sizes == [3, 6]
+    assert rows.count('class="shelf-card tc') == 3 and cards.count('class="shelf-card tc') == 6
+    assert len(written) == 9 and {w["policy_id"] for w in written} == {"trending_shelf_v1"}
+
+
+# ── the sentence a row shows ─────────────────────────────────────────────────
+
+def test_a_stored_takeaway_wins_and_is_labelled():
+    html = row(card_takeaway="Drones find the way without a map.")
+    assert "Drones find the way without a map." in html and "AI summary" in html
+    assert "AI summary" not in row()                    # the paper's own words carry no label
+
+
+def test_the_plain_summary_fills_in_only_when_there_is_no_sentence():
+    cut = {**PAPER, "abstract": "Background that was cut sho", "card_plain": "Researchers taught drones."}
+    got = feed_rows.dress([cut, {**PAPER, "card_plain": "Researchers taught drones."}])
+    assert (got[0]["row_line"], got[0]["row_ai"]) == ("Researchers taught drones.", True)
+    assert got[1]["row_line"] != "Researchers taught drones." and not got[1]["row_ai"]
+
+
+def test_a_sentence_does_not_repeat_the_name_in_the_title():
+    said = "We introduce SigLIP 2, a family of vision-language encoders that build on the original."
+    assert feed_rows._without_name(said, "SigLIP 2: Multilingual Encoders").startswith("a family of")
+    assert feed_rows._without_name(said, "Multilingual Encoders") == said
+
+
+@pytest.mark.parametrize("authors, shown", [
+    ('["A", "B", "C", "D", "E"]', "A, B, C +2"), ("A, B, C", "A, B, C"), (["A"], "A"), ("[]", ""), (None, "")])
+def test_people(authors, shown):
+    assert feed_rows.people({"authors": authors}) == shown
+
+
+async def test_a_page_queues_takeaways_for_the_next_papers_but_not_for_a_crawler(starters, monkeypatch):
+    asked = []
+    monkeypatch.setattr(recommendations, "_unserved", lambda entry, seen, n: ["2609.99999"])
+    monkeypatch.setattr(recommendations.plain_prewarm, "queue_takeaways", asked.append)
+    with client() as c:
+        c.headers["user-agent"] = "Googlebot/2.1"
+        c.get("/api/recommendations")
+        assert asked == []
+        c.headers["user-agent"] = "Mozilla/5.0 (Macintosh) Chrome/143.0.0.0 Safari/537.36"
+        c.get("/api/recommendations")
+    assert asked == [["2609.99999"]]
 
 
 # ── figures with nothing left in them ────────────────────────────────────────

@@ -12,6 +12,7 @@ the same ids and instrumentation fields, adding:
     card_code    the saved GitHub repository and stars, if any
     card_plain   "In plain terms" if one is already cached for this abstract;
                  the feed never asks a model, which would cost a call per card
+    card_takeaway  the paper in one sentence (app/takeaways.py), if stored
     abstract     the full abstract when abstract_svc has one saved
 
 No outside request is made: everything comes from paper_sources,
@@ -21,7 +22,7 @@ from __future__ import annotations
 
 import aiosqlite
 
-from app import abstract_svc, config, errors, features, groq_svc, paper_source_svc
+from app import abstract_svc, config, errors, features, groq_svc, paper_source_svc, takeaways
 from app.routers.figures import figure_credit, figure_failed, figure_url
 
 
@@ -47,7 +48,8 @@ async def enrich(papers: list[dict], request=None) -> list[dict]:
         keys = {p["arxiv_id"]: [groq_svc.explain_cache_key(p["arxiv_id"], p.get("abstract") or "", model=m)
                                 for m in models]
                 for p in out if p.get("arxiv_id")}
-        plain = await _cached_explanations([k for ks in keys.values() for k in ks])
+        plain = await _cached_explanations([k for ks in keys.values() for k in ks]
+                                           + [takeaways.cache_key(a) for a in keys])
         show_figures = features.visible("FIGURES", request)
     except Exception as e:                      # a plain card beats a broken feed
         errors.report("card_data", "enriching feed cards failed", e)
@@ -56,6 +58,7 @@ async def enrich(papers: list[dict], request=None) -> list[dict]:
         aid = p.get("arxiv_id")
         source = sources.get(aid)
         p["card_plain"] = next((plain[k] for k in keys.get(aid, ()) if k in plain), None)
+        p["card_takeaway"] = plain.get(takeaways.cache_key(aid)) if aid else None
         p["card_code"] = ({"repo": source.code_repo, "stars": source.code_stars}
                           if source is not None and source.code_repo else None)
         p["card_figure"] = first_figure(p, source) if show_figures else None

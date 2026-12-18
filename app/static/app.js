@@ -761,7 +761,7 @@
       if (on) shown += 1;
     });
     /* What belongs to no interest steps aside while one is picked. */
-    document.querySelectorAll('[data-rows] .tl, [data-rows] .pick, [data-rows] .pr-note').forEach(function (el) {
+    document.querySelectorAll('[data-rows] .feed > .shelf, [data-rows] .pick, [data-rows] .pr-note').forEach(function (el) {
       el.hidden = !!activeFilter;
     });
     var note = document.getElementById('filter-note');
