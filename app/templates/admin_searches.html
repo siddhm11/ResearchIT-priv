@@ -25,6 +25,12 @@
       {% else %}Only searches from browsers that ran the page's script are counted{% if checked_since %}, from
       {{ checked_since }}{% endif %}: a crawler posing as a browser is not someone searching.
       <a href="?me={{ 1 if include_owner else 0 }}&amp;all=1">Show every search</a>{% endif %}</p>
+    {% if not include_unconfirmed and (hidden.n or not totals.searches) %}
+    <p class="ai-sub">{% if not totals.searches %}No searches by people in the last 30 days.{% endif %}
+      {% if hidden.n %}Left out: {{ hidden.n | commafy }} {{ "search" if hidden.n == 1 else "searches" }} from browsers
+      that never ran the page's script{% if hidden.examples %}, {{ hidden.examples | commafy }} of them the front page's
+      example searches{% endif %}.{% endif %}</p>
+    {% endif %}
   </header>
 
   <section class="ai-kpis" aria-label="Searches at a glance">
@@ -92,14 +98,14 @@
           </tbody>
         </table>
       </div>
-    {% else %}<p class="ai-empty">No searches recorded yet.</p>{% endif %}
+    {% else %}<p class="ai-empty">No searches by people yet.</p>{% endif %}
   </section>
 
   <section class="ai-sec" aria-labelledby="s-none-h">
     <h2 id="s-none-h">Searches that found nothing</h2>
     {% if nothing %}
       <ul class="ai-chips">{% for n in nothing %}<li><span class="ai-query">{{ n.query }}</span>{% if n.times > 1 %} <span class="muted">× {{ n.times }}</span>{% endif %}</li>{% endfor %}</ul>
-    {% else %}<p class="ai-note">None.</p>{% endif %}
+    {% else %}<p class="ai-note">{{ "Every search found something." if totals.searches else "No searches to show." }}</p>{% endif %}
   </section>
 
   <section class="ai-sec" aria-labelledby="s-latest-h">
@@ -126,7 +132,7 @@
           </tbody>
         </table>
       </div>
-    {% else %}<p class="ai-empty">No searches recorded yet.</p>{% endif %}
+    {% else %}<p class="ai-empty">No searches by people yet.</p>{% endif %}
   </section>
 </div>
 {% endblock %}

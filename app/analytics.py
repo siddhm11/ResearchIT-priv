@@ -91,6 +91,55 @@ async def log_search(query: str, query_id: str, n_results: int, mode: str, rewri
         errors.report("analytics", "logging a search failed", e)
 
 
+# Searches a browser made before its page script first reported in (js = 0),
+# by reader, for HOLD_S. The search page sends a shell and fetches the results
+# on load, ~1.5 s before the beacon, so a person arriving on a /search?q= link
+# always searches first; the beacon then marks them as a person's. Found in the
+# code on 12 Dec 2026; no person had hit it yet (that week's hidden rows were
+# browsers that never reported in).
+_held_searches: dict[str, list[tuple[float, str]]] = {}
+HELD_MAX = 5000
+
+
+def hold_search(user_id: str | None, query_id: str) -> None:
+    if not user_id or not query_id:
+        return
+    now = time.monotonic()
+    if user_id not in _held_searches and len(_held_searches) >= HELD_MAX:
+        stale = [k for k, v in _held_searches.items() if now - v[-1][0] > HOLD_S]
+        for key in stale or [next(iter(_held_searches))]:
+            _held_searches.pop(key, None)
+    _held_searches.setdefault(user_id, []).append((now, query_id))
+
+
+def has_held_searches(user_id: str | None) -> bool:
+    return bool(user_id) and user_id in _held_searches
+
+
+async def confirm_searches(user_id: str) -> int:
+    """Mark this browser's held searches as a person's (search_log.js = 1), here
+    and in Turso, which pushes only new rows. Returns how many. Never raises."""
+    now = time.monotonic()
+    ids = [qid for t, qid in _held_searches.pop(user_id, []) if now - t <= HOLD_S]
+    if not ids:
+        return 0
+    sql = f"UPDATE search_log SET js = 1 WHERE js = 0 AND query_id IN ({', '.join('?' * len(ids))})"
+    try:
+        async with aiosqlite.connect(config.DB_PATH) as conn:
+            await conn.execute(sql, ids)
+            await conn.commit()
+    except Exception as e:
+        errors.report("analytics", "marking searches as a person's failed", e)
+        return 0
+    from app import turso_sync
+    if turso_sync.enabled():
+        try:
+            await turso_sync._execute([{"sql": sql, "args": [turso_sync._cell(a) for a in ids]}], timeout=30)
+        except Exception as e:
+            errors.report("analytics", "marking searches as a person's in Turso failed", e)
+    return len(ids)
+
+
 def overview_key(query: str, arxiv_ids: list[str]) -> str:
     h = hashlib.sha256()
     for part in [(ai_usage.query_subject(query) or "").lower(), OVERVIEW_PROMPT_VERSION, *arxiv_ids[:5]]:
@@ -329,7 +378,10 @@ def observe(request, status: int, content_type: str) -> None:
     ok = visitor_check.confirmed(request)
     if method == "GET":
         if path == "/search" and request.query_params.get("q", "").strip():
-            if not getattr(getattr(request, "state", None), "repeat_search", False):   # already counted
+            state = getattr(request, "state", None)
+            # Once per search: not again for cached results already counted, and
+            # not for the page shell, whose own fetch runs (and counts) the search.
+            if not getattr(state, "repeat_search", False) and not getattr(state, "search_shell", False):
                 count_reader(user_id, "searches", owner, confirmed=ok)
         elif path == "/api/recommendations":
             count_reader(user_id, "feed_pages", owner, confirmed=ok)
@@ -618,9 +670,19 @@ async def searches_report(days: int = 30, include_owner: bool = False,
              "rewritten": by_day[d][4] or 0 if d in by_day else 0,
              "avg_ms": by_day[d][5] if d in by_day else None} for d in _days(days)]
     n = totals[0] or 0
+    # What the people-only view leaves out, so an empty page says why
+    # (12 Dec 2026: 51 rows in 6 days, 50 of them the front page's examples).
+    from app.routers.welcome import EXAMPLES
+    examples = [e.lower() for e in EXAMPLES]
     async with aiosqlite.connect(config.DB_PATH) as conn:
         checked_since = (await _all(conn, "SELECT MIN(created_at) FROM search_log WHERE js IS NOT NULL"))[0][0]
+        hidden = (await _all(conn, f"""
+            SELECT COUNT(*), SUM(LOWER(s.query) IN ({', '.join('?' * len(examples))}))
+            FROM search_log s WHERE s.created_at >= date('now', ?) AND s.owner = 0 AND s.js = 0""",
+                             *examples, since))[0]
     return {
+        "hidden": {"n": 0 if include_unconfirmed else hidden[0] or 0,
+                   "examples": 0 if include_unconfirmed else hidden[1] or 0},
         "include_owner": include_owner, "include_unconfirmed": include_unconfirmed,
         "checked_since": (checked_since or "")[:10] or None, "days": rows,
         "totals": {"searches": n, "no_results": totals[1] or 0, "opened": totals[2] or 0, "saved": totals[3] or 0,

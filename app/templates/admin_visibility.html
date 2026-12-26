@@ -81,11 +81,14 @@
       </table>
     </div>
     {% else %}<p class="ai-empty">No agent calls recorded yet.</p>{% endif %}
-    <p class="ai-sub">MCP, 28 days: {{ agents.funnel["initialize"] | commafy }} connections,
-      {{ agents.funnel["tools/list"] | commafy }} tool lists, {{ agents.funnel["tools/call"] | commafy }} tool calls.
-      {% if agents.bots.connections %}{{ agents.bots.connections | commafy }} of the connections came from
+    {% set m = agents.mcp %}
+    <p class="ai-sub">MCP connections, 28 days{% if m.connections_from %} (counted from {{ m.connections_from }}){% endif %}:
+      {{ m.connections | commafy }}{% if m.connections %}: {{ agents.bots.connections | commafy }} from
       {{ agents.bots.distinct }} directory, scanner and unknown bots{% if agents.bots.top %} (most:
-      {% for b in agents.bots.top %}{{ b.name }} {{ b.n | commafy }}{{ ", " if not loop.last }}{% endfor %}){% endif %}.{% endif %}</p>
+      {% for b in agents.bots.top %}{{ b.name }} {{ b.n | commafy }}{{ ", " if not loop.last }}{% endfor %}){% endif %},
+      {{ m.apps | commafy }} from apps a person uses, {{ m.ours | commafy }} from our own checks{% endif %}.
+      Tool lists: {{ m.lists | commafy }}{% if m.lists_from %} (counted from {{ m.lists_from }}){% endif %}.
+      Tool calls: {{ m.calls | commafy }}.</p>
     <div class="ai-table-wrap">
       <table class="ai-table">
         <caption class="ai-caption">Apps a person uses (MCP handshake)</caption>
@@ -134,7 +137,7 @@
     {% endif %}
     {% endfor %}
     {% if not silent.ua.silent and not silent.net.silent %}<p class="ai-empty">None so far.</p>{% endif %}
-    {% if unconfirmed %}
+    {% if unconfirmed.browsers %}
     <p class="ai-sub">Not counted as readers, 7 days: {{ unconfirmed.browsers | commafy }} browsers, {{ unconfirmed.pages | commafy }}
       pages, {{ unconfirmed.opens | commafy }} papers opened, {{ unconfirmed.searches | commafy }} searches.</p>
     {% endif %}

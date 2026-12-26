@@ -219,5 +219,48 @@ def test_agent_usage_separates_apps_bots_and_ours():
                                     "mcp_tool_client:claude": 3, "mcp_tool_client:kitscout-free-test": 6}})
     assert u["apps"] == [{"name": "claude", "n": 2}]
     assert u["bots"]["connections"] == 158 and u["bots"]["distinct"] == 2 and u["bots"]["top"][0]["name"] == "mcpbeat"
-    assert u["funnel"] == {"initialize": 161, "tools/list": 40, "tools/call": 9}
+    assert (u["mcp"]["connections"], u["mcp"]["apps"], u["mcp"]["ours"], u["mcp"]["lists"]) == (161, 2, 1, 40)
     assert {r["name"]: r["kind"] for r in u["tool_callers"]} == {"claude": "app", "kitscout-free-test": "bot"}
+
+
+# ── one counter per number (2026-12-12) ─────────────────────────────────────
+# In production mcp_init:* began 7 Dec and mcp_method:* only with the 10 Dec
+# deploy, so the page said "7 connections ... 1,252 of the connections came
+# from bots". Every connection figure now comes from mcp_init:*, and a figure
+# whose counter began inside the window says from when.
+
+def test_agent_usage_counts_connections_from_one_counter_when_counters_began_on_different_days():
+    from app.routers.admin import agent_usage
+    u = agent_usage({
+        "2026-12-08": {"mcp_init:glimind-probe": 200, "mcp_init:mcpbeat": 150, "agent:mcp:search:ok": 3},
+        "2026-12-10": {"mcp_init:claude": 2, "mcp_init:mcpbeat": 20, "mcp_init:researchit-deploy-check": 1,
+                       "mcp_method:initialize": 7, "mcp_method:tools/list": 4, "mcp_method:tools/call": 92,
+                       "agent:mcp:search:ok": 61, "agent:mcp:search:busy": 4}})
+    m = u["mcp"]
+    assert m["connections"] == 373 == u["bots"]["connections"] + m["apps"] + m["ours"]
+    assert (u["bots"]["connections"], m["apps"], m["ours"]) == (370, 2, 1)
+    assert m["connections_from"] == "8 Dec" and (m["lists"], m["lists_from"]) == (4, "10 Dec")
+    assert m["calls"] == 68
+
+
+def test_visibility_page_never_says_more_bot_connections_than_connections(c, monkeypatch):
+    import asyncio, re
+    import aiosqlite
+    from app import config
+    monkeypatch.setattr(config, "PREVIEW_TOKEN", "owner-token")
+    rows = [("-3 day", "mcp_init:glimind-probe", 200), ("-3 day", "mcp_init:mcpbeat", 150),
+            ("-0 day", "mcp_init:claude", 2), ("-0 day", "mcp_init:mcpbeat", 20),
+            ("-0 day", "mcp_method:initialize", 7), ("-0 day", "mcp_method:tools/list", 4)]
+
+    async def seed():
+        async with aiosqlite.connect(config.DB_PATH) as conn:
+            for d, metric, n in rows:
+                await conn.execute("INSERT INTO ops_daily (day, metric, n) VALUES (date('now', ?), ?, ?)", (d, metric, n))
+            await conn.commit()
+    asyncio.run(seed())
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", c.get("/admin/visibility?preview=owner-token").text))
+    m = re.search(r"MCP connections, 28 days \(counted from [^)]+\): ([\d,]+): ([\d,]+) from", text)
+    assert m, text[text.find("MCP"):text.find("MCP") + 300]
+    total, bots = (int(g.replace(",", "")) for g in m.groups())
+    assert (total, bots) == (372, 370)
+    assert "Tool lists: 4 (counted from" in text

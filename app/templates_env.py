@@ -6,6 +6,7 @@ import json
 import re
 
 from fastapi.templating import Jinja2Templates
+from jinja2.exceptions import UndefinedError
 
 templates = Jinja2Templates(directory="app/templates")
 
@@ -232,11 +233,18 @@ _MATCH_FLOOR = 0.35
 _MATCH_CEIL = 0.90
 
 
+# What the number filters treat as "not a number": a value missing from the
+# template's data is Jinja's Undefined, and int()/float() on it raise
+# UndefinedError, not TypeError. Uncaught, one missing count 500s a whole page
+# (/admin/visibility, 7-11 Dec 2026).
+_NOT_A_NUMBER = (TypeError, ValueError, UndefinedError)
+
+
 def _match_pct(value) -> int:
     """Cosine -> 0..100 bar fill across the band real scores occupy."""
     try:
         score = float(value)
-    except (TypeError, ValueError):
+    except _NOT_A_NUMBER:
         return 0
     if score <= 0:
         return 0
@@ -249,7 +257,7 @@ def _commafy(value) -> str:
     """1204 -> '1,204'. Returns '' for anything non-numeric."""
     try:
         return f"{int(value):,}"
-    except (TypeError, ValueError):
+    except _NOT_A_NUMBER:
         return ""
 
 
@@ -257,7 +265,7 @@ def _short_count(value) -> str:
     """5742 -> '5.7k', 113000 -> '113k', 950 -> '950'. '' for anything non-numeric."""
     try:
         n = int(value)
-    except (TypeError, ValueError):
+    except _NOT_A_NUMBER:
         return ""
     if n < 1000:
         return str(n)
@@ -333,7 +341,7 @@ def one_in(share: float) -> str:
     """A share as people read it: 0.055 -> "1 in 18". Trending topics show both."""
     try:
         share = float(share)
-    except (TypeError, ValueError):
+    except _NOT_A_NUMBER:
         return ""
     return f"1 in {round(1 / share):,}" if share > 0 else "none"
 

@@ -51,6 +51,12 @@ async def beacon(request: Request) -> Response:
                                       request.headers.get("host") or "")
     if counted in ("human", "automated"):
         visitor_check.note_beacon(request)
+    if counted == "human" and analytics.has_held_searches(user_id):
+        # Searches this browser made before its script reported in: a person's.
+        # On any human beacon, not just the first: the front page's beacon can
+        # set the cookie while a search from that page is still on its way.
+        from app.routers import events
+        events._spawn(analytics.confirm_searches(user_id))
     if counted == "human" and not visitor_check.confirmed(request):
         # The first page this browser's script ran on: from now on it is a
         # reader (app/visitor_check.py), and that page's held-back work runs.

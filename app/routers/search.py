@@ -288,6 +288,8 @@ async def search(
     if ((search_shell_on() or bot_miss) and (not request.headers.get("HX-Request") or bot_miss)
             and search_cache.get(q) is None):
         runtime_stats.count("search_shell")
+        # Not a search yet: the fetch that runs it counts it (analytics.note).
+        request.state.search_shell = True
         return templates.TemplateResponse(request, "search.html", {
             "papers": [], "query": q, "deferred": True, "search_meta": {},
             "deferred_url": str(request.url.path) + ("?" + request.url.query if request.url.query else "")})
@@ -372,16 +374,23 @@ async def search(
     if not bot:
         figure_prewarm.enqueue([p["arxiv_id"] for p in papers[:figure_prewarm.SEARCH_TOP] if p.get("arxiv_id")])
     if repeat_qid is None and page == 1 and not bot:
+        # Whether this browser has run the page's script: a crawler that never
+        # does is not someone searching.
+        js = visitor_check.confirmed(request)
+        # Our own nightly check is logged as the owner's, so it never shows up
+        # as people searching.
+        mine = features.has_preview(request) or analytics.is_synthetic(request)
         await analytics.log_search(q, query_id, len(papers), search_meta.get("retrieval_mode") or "hybrid",
                                    search_meta.get("rewritten_query"), search_meta.get("total_time_ms") or 0,
-                                   # Our own nightly check is logged as the owner's, so
-                                   # it never shows up as people searching.
-                                   features.has_preview(request) or analytics.is_synthetic(request),
+                                   mine,
                                    # A cached answer carries the stage times of the search it copies.
                                    None if search_meta.get("cached") else search_meta,
-                                   # Whether this browser has run the page's script: a
-                                   # crawler that never does is not someone searching.
-                                   js=visitor_check.confirmed(request))
+                                   js=js)
+        if not js and not mine:
+            # The shell fetches these results before its script reports in, so
+            # a person arriving on a search link always searches first: the
+            # beacon marks it as theirs (analytics.confirm_searches).
+            analytics.hold_search(user_id, query_id)
 
     # htmx restoring a page it has no snapshot of asks with HX-Request too, and
     # swaps the answer in as the whole body, so it gets the whole page.
