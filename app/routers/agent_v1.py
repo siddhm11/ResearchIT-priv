@@ -25,6 +25,27 @@ async def _answer(request: Request, tool: str, fn, *args, **kw) -> JSONResponse:
     return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
 
+LABS_HEADERS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET",
+                "Vary": "Origin"}
+
+
+@router.get("/labs/{arxiv_id:path}", summary="The arXivLabs panel: similar and older papers for one paper",
+            include_in_schema=False)
+async def labs(request: Request, arxiv_id: str):
+    """Called by ResearchIT's script on arXiv abstract pages (integrations/arxivlabs/).
+    Read-only, no cookie, cached a day here and in the browser."""
+    who = agent_api.caller(rate_limit.client_key(request), request.headers.get("user-agent"), "labs",
+                           mcp_client="arxiv-labs")
+    try:
+        out = await agent_api.call("labs", who, agent_api.labs, arxiv_id)
+    except agent_api.AgentError as e:
+        headers = {**LABS_HEADERS, "Cache-Control": "no-store"}
+        if e.retry_after:
+            headers["Retry-After"] = str(e.retry_after)
+        return JSONResponse(e.as_json(), status_code=e.status, headers=headers)
+    return JSONResponse(out, headers={**LABS_HEADERS, "Cache-Control": "public, max-age=86400"})
+
+
 @router.get("", summary="What this API offers")
 async def index():
     if not agent_api.enabled():

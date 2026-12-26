@@ -220,7 +220,7 @@ _SOURCES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("social:mastodon", ("mastodon.",)), ("social:discord", ("discord.com",)), ("social:slack", ("slack.com",)),
     ("social:whatsapp", ("whatsapp.com", "wa.me")), ("social:telegram", ("t.me", "telegram.org")),
     ("ref:huggingface", ("huggingface.co", "hf.co")), ("ref:github", ("github.com",)),
-    ("ref:arxiv", ("arxiv.org", "alphaxiv.org")),
+    ("ref:arxivlabs", ("arxivlabs",)), ("ref:arxiv", ("arxiv.org", "alphaxiv.org")),
 )
 
 
