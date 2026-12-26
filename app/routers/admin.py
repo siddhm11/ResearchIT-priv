@@ -202,12 +202,23 @@ def agent_usage(days: dict[str, dict[str, int]]) -> dict:
     kinds = {kind: Counter({k: v for k, v in inits.items() if client_kind(k) == kind})
              for kind in ("app", "bot", "ours")}
     ours = sum(n for name, n in clients.items() if name.startswith("researchit"))
+
+    def first(prefix: str) -> str | None:
+        """The first day in the window with a count under `prefix`: where a counter began."""
+        hit = [d for d, m in days.items() if any(k.startswith(prefix) and v for k, v in m.items())]
+        return _day_label(min(hit)) if hit else None
     return {"tools": rows, "clients": [{"name": k, "n": v} for k, v in clients.most_common(12)],
             "apps": [{"name": k, "n": v} for k, v in kinds["app"].most_common(12)],
             "bots": {"connections": sum(kinds["bot"].values()), "distinct": len(kinds["bot"]),
                      "top": [{"name": k, "n": v} for k, v in kinds["bot"].most_common(5)]},
             "tool_callers": [{"name": k, "n": v, "kind": client_kind(k)} for k, v in callers.most_common(12)],
-            "funnel": {m: methods.get(m, 0) for m in ("initialize", "tools/list", "tools/call")},
+            # Every connection figure from the one counter (mcp_init:*): the
+            # method counters began later (10 Dec 2026), and mixing the two
+            # said "7 connections ... 1,252 of the connections came from bots".
+            "mcp": {"connections": sum(inits.values()), "connections_from": first("mcp_init:"),
+                    "apps": sum(kinds["app"].values()), "ours": sum(kinds["ours"].values()),
+                    "lists": methods.get("tools/list", 0), "lists_from": first("mcp_method:"),
+                    "calls": sum(c["month"] for (s, _), c in tools.items() if s == "mcp")},
             "ours": ours}
 
 
@@ -217,7 +228,9 @@ async def visibility_dashboard(request: Request):
         return HTMLResponse("Not found", status_code=404)
     data = await visibility.report()
     from app import ops_digest, visitor_check
-    unconfirmed: dict[str, int] = {}
+    # Every count present: analytics.flush_readers writes an unconfirmed:*
+    # counter only when it is non-zero (the crawler never searches).
+    unconfirmed = dict.fromkeys(("browsers", "pages", "opens", "searches"), 0)
     for metrics in (await ops_digest.last_days(7)).values():
         for k, n in metrics.items():
             if k.startswith("unconfirmed:"):

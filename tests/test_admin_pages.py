@@ -174,3 +174,71 @@ def test_visibility_page_names_browsers_that_never_run_the_script():
         visitor_check.reset()
     assert "Browsers that never run the page" in html
     assert "192.0.2.0/24" in html and "Mozilla/5.0 Chrome/131" in html
+
+
+# ── the visibility page with production-shaped counters (2026-12-11) ────────
+# analytics.flush_readers writes an unconfirmed:* counter only when it is
+# non-zero, and the crawler never searches, so production has browsers,
+# pages and opens but no unconfirmed:searches. The page used to read all four
+# and returned a 500 from 7 Dec (PR #122) until this fix.
+
+OPS = "INSERT INTO ops_daily (day, metric, n) VALUES (date('now'), ?, ?)"
+
+
+def test_visibility_page_renders_production_shaped_unconfirmed_counters():
+    run((OPS, ("unconfirmed:browsers", 3679)), (OPS, ("unconfirmed:pages", 7656)),
+        (OPS, ("unconfirmed:opens", 7637)))
+    page = get("/admin/visibility" + TOKEN)
+    assert page.status_code == 200
+    assert "3,679 browsers, 7,656" in page.text and "7,637 papers opened, 0 searches" in page.text
+
+
+def test_visibility_page_renders_with_one_unconfirmed_counter_only():
+    run((OPS, ("unconfirmed:browsers", 2),))
+    page = get("/admin/visibility" + TOKEN)
+    assert page.status_code == 200 and "2 browsers, 0" in page.text
+
+
+def test_visibility_page_is_owner_only_and_renders_empty():
+    assert get("/admin/visibility").status_code == 404
+    assert get("/admin/visibility" + TOKEN).status_code == 200
+
+
+def test_commafy_treats_a_missing_value_as_blank_not_a_crash():
+    from jinja2 import Environment
+    from app.templates_env import _commafy
+    env = Environment()
+    env.filters["commafy"] = _commafy
+    assert env.from_string("[{{ d.missing | commafy }}]").render(d={}) == "[]"
+    assert env.from_string("[{{ 1204 | commafy }}]").render() == "[1,204]"
+
+
+# ── an empty searches page says why (2026-12-12) ────────────────────────────
+# Production 7-12 Dec: no person searched; the 51 rows left out were browsers
+# that never ran the page's script, 50 of them the front page's example
+# searches clicked in order (the examples are welcome.EXAMPLES). The page showed "No searches recorded yet" and a
+# bare "None.", which read as broken.
+
+SL = "INSERT INTO search_log (query, query_id, n_results, owner, js, created_at) VALUES (?, ?, 10, 0, ?, datetime('now'))"
+
+
+def _page_text(path):
+    import re
+    html = get(path).text
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"<script.*?</script>", "", html, flags=re.S)))
+
+
+def test_an_empty_searches_page_says_what_it_left_out_and_why():
+    run((SL, ("LoRA fine-tuning", "a", 0)), (SL, ("retrieval augmented generation", "b", 0)), (SL, ("graph rag", "c", 0)))
+    text = _page_text("/admin/searches" + TOKEN)
+    assert "No searches by people in the last 30 days" in text
+    assert "Left out: 3 searches from browsers that never ran the page's script, 2 of them the front page's example searches" in text
+    assert "None." not in text and "No searches recorded yet" not in text
+
+
+def test_a_persons_search_shows_and_the_left_out_line_stays():
+    run((SL, ("LoRA fine-tuning", "a", 0)), (SL, ("graph neural networks for molecules", "d", 1)))
+    text = _page_text("/admin/searches" + TOKEN)
+    assert "graph neural networks for molecules" in text
+    assert "No searches by people" not in text
+    assert "Left out: 1 search from browsers that never ran the page's script, 1 of them the front page's example searches" in text

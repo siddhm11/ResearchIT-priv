@@ -44,6 +44,7 @@ async def world(monkeypatch):
     await db.init_db()
     visitor_check.reset()
     monkeypatch.setattr(analytics, "_readers", {})
+    monkeypatch.setattr(analytics, "_held_searches", {})
 
     async def meta(ids):
         return {a: {"arxiv_id": a, "title": "Retrieval-Augmented Generation", "abstract": "An abstract about RAG.",
@@ -230,3 +231,81 @@ async def test_the_old_nightly_check_rows_become_the_owners(monkeypatch):
     assert await analytics.relabel_nightly_check() == 1
     assert await rows("SELECT query_id, owner FROM search_log ORDER BY query_id") == [("a", 1), ("b", 0), ("c", 0)]
     assert await analytics.relabel_nightly_check() == 0                          # a no-op once done
+
+
+# ── a person's search, made before the page's script reported in (2026-12-12) ─
+# The search page sends a shell and fetches its results on load, ~1.5 s before
+# the beacon. So a person who arrived on a /search?q= link had their one search
+# logged js = 0 and hidden from /admin/searches, while counting as a reader with
+# two searches (the shell and the fetch). Found in the code; no person had hit it
+# yet (the week's hidden rows were browsers that never reported in).
+
+def _searching(monkeypatch):
+    from app import hybrid_search_svc, search_cache
+    from app.routers import search as search_router
+    search_cache.clear()
+    monkeypatch.setattr(search_router, "search_shell_on", lambda: True)
+    monkeypatch.setattr(hybrid_search_svc, "search",
+                        AsyncMock(return_value=([PID], {"retrieval_mode": "hybrid", "ce_top": 0.9})))
+    return search_cache
+
+
+async def _search(c, q="retrieval augmented generation"):
+    shell = await c.get("/search", params={"q": q})
+    results = await c.get("/search", params={"q": q}, headers={"HX-Request": "true"})
+    return shell, results
+
+
+async def test_a_search_made_before_the_first_beacon_is_a_persons_once_it_arrives(world, monkeypatch):
+    cache = _searching(monkeypatch)
+    try:
+        async with client() as c:
+            shell, results = await _search(c)
+            assert shell.status_code == results.status_code == 200
+            assert await rows("SELECT js FROM search_log") == [(0,)]
+            await _beacon(c, path="/search")
+            await _settle()
+    finally:
+        cache.clear()
+    assert await rows("SELECT js FROM search_log") == [(1,)]
+    assert (await analytics.searches_report())["totals"]["searches"] == 1
+
+
+async def test_a_search_is_one_search_for_the_reader_not_two(world, monkeypatch):
+    cache = _searching(monkeypatch)
+    try:
+        async with client(confirmed=True) as c:
+            await _search(c)
+    finally:
+        cache.clear()
+    assert sum(r.get("searches", 0) for r in analytics._readers.values()) == 1
+    assert sum(r.get("pages", 0) for r in analytics._readers.values()) == 1
+
+
+async def test_the_beacon_catches_up_a_search_even_when_the_cookie_came_first(world, monkeypatch):
+    # The front page's beacon set the cookie while this search was on its way.
+    cache = _searching(monkeypatch)
+    try:
+        async with client() as c:
+            await _search(c)
+        async with client(confirmed=True) as c:
+            await _beacon(c, path="/search")
+            await _settle()
+    finally:
+        cache.clear()
+    assert await rows("SELECT js FROM search_log") == [(1,)]
+
+
+async def test_a_browser_that_never_reports_in_stays_uncounted(world, monkeypatch):
+    cache = _searching(monkeypatch)
+    try:
+        async with client(cookie="crawler") as c:
+            await _search(c, "drone navigation")
+        async with client(cookie="reader-1") as c:
+            await _search(c, "lora fine-tuning")
+            await _beacon(c, path="/search")
+            await _settle()
+    finally:
+        cache.clear()
+    got = dict(await rows("SELECT query, js FROM search_log"))
+    assert got == {"drone navigation": 0, "lora fine-tuning": 1}
