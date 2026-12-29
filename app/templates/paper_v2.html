@@ -5,8 +5,8 @@
   Three zones from 1180 px: an outline of this page with links on the left, the
   reading column in the middle, Ask this paper on the right (when ASK is on).
   Two below that, one on a phone. Everything slow loads after the page paints:
-  the plain-language summary, the code link, the briefing and Ask each fetch
-  their own fragment, so this template only ever reads what is already saved.
+  the plain-language summary, the code link, the briefing, the nearest papers
+  and Ask each fetch their own fragment, so this template only ever reads what is already saved.
 
   Escaping: every value here is escaped by Jinja; nothing is marked safe. Maths
   in `.tex` elements is rendered by KaTeX from the escaped text in the browser.
@@ -186,27 +186,7 @@
 
     {% if hn %}{% include "partials/paper/hn_block.html" %}{% endif %}
 
-    {% if related %}
-      <section class="brief" id="sec-near">
-        <h2 class="brief-h">What sits near this</h2>
-        <p class="near-note">Closest papers by meaning, not by your reading history.</p>
-        <ul class="near">
-          {% for rp in related %}
-            {% set ra = rp.authors | default("[]") | tojson_parse %}
-            {% if not ra and rp.authors %}{% set ra = rp.authors.split(", ") %}{% endif %}
-            {% set ry = (rp.year | string) if rp.year else (rp.published[:4] if rp.published else "") %}
-            <li>
-              <a class="tex" href="/p/{{ rp.arxiv_id }}">{{ rp.title }}</a>
-              <span class="m">
-                {{ ra[:2] | join(", ") }}{% if ra | length > 2 %} et al.{% endif %}
-                {% if ry %} · {{ ry }}{% endif %}
-                {% if rp.citation_count %} · {{ rp.citation_count | commafy }} cited{% endif %}
-              </span>
-            </li>
-          {% endfor %}
-        </ul>
-      </section>
-    {% endif %}
+    <div class="near-slot" data-quiet hx-get="/api/papers/{{ pid }}/near" hx-trigger="load" hx-swap="outerHTML"></div>
   </article>
 
   {% if ask_visible %}

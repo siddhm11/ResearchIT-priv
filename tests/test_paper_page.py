@@ -6,10 +6,13 @@ title straight to arxiv.org. Three structural consequences, not cosmetic ones:
 nothing was shareable (the Open Graph tags could only ever describe the feed),
 there was nowhere to put comprehension features, and every card was an exit.
 """
+import asyncio
 import re
 from unittest.mock import patch
 
+import numpy as np
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 from app import turso_svc, qdrant_svc
@@ -95,33 +98,78 @@ def test_unknown_paper_returns_an_html_404():
     assert "text/html" in r.headers.get("content-type", "")
 
 
-def test_related_papers_render_when_available():
-    related = {
-        "1810.04805": {**PAPER, "arxiv_id": "1810.04805", "title": "BERT"},
-        "2005.14165": {**PAPER, "arxiv_id": "2005.14165", "title": "GPT-3"},
-    }
-    meta, search = _client_with(related=related)
-    import numpy as np
-    with meta, search, patch.object(
-            qdrant_svc, "get_paper_vectors",
-            return_value={"1706.03762": np.zeros(1024, dtype=np.float32)}):
-        with TestClient(app) as c:
-            r = c.get("/p/1706.03762")
+RELATED = {
+    "1810.04805": {**PAPER, "arxiv_id": "1810.04805", "title": "BERT"},
+    "2005.14165": {**PAPER, "arxiv_id": "2005.14165", "title": "GPT-3"},
+}
+NEAR = "/api/papers/1706.03762/near"
+
+
+def _vectors():
+    return patch.object(qdrant_svc, "get_paper_vectors",
+                        return_value={"1706.03762": np.zeros(1024, dtype=np.float32)})
+
+
+@pytest.mark.parametrize("switch", ["off", "on"])
+def test_nearest_papers_come_as_their_own_fragment(monkeypatch, switch):
+    monkeypatch.setenv("PAPER_PAGE_V2", switch)
+    meta, search = _client_with(related=RELATED)
+    with meta, search, _vectors(), TestClient(app) as c:
+        r = c.get(NEAR, headers={"HX-Request": "true"})
+    assert r.status_code == 200
     assert "What sits near this" in r.text
     assert "BERT" in r.text and "GPT-3" in r.text
+    assert "<html" not in r.text
 
 
-def test_page_survives_a_dead_vector_store():
-    """Related is best-effort; the page is worth serving without it."""
-    async def boom(**kwargs):
-        raise RuntimeError("qdrant down")
+@pytest.mark.parametrize("switch", ["off", "on"])
+def test_the_page_never_waits_on_the_vector_store(monkeypatch, switch):
+    """Crawlers open hundreds of thousands of paper pages a day; each one used to
+    run two fan-outs on the pool readers' searches share (29 Dec 2026)."""
+    monkeypatch.setenv("PAPER_PAGE_V2", switch)
     meta, _ = _client_with()
-    with meta, patch.object(qdrant_svc, "get_paper_vectors", side_effect=boom):
-        with TestClient(app) as c:
-            r = c.get("/p/1706.03762")
+    with meta, patch.object(qdrant_svc, "get_paper_vectors") as vectors, \
+            patch.object(qdrant_svc, "search_by_vector") as search, TestClient(app) as c:
+        r = c.get("/p/1706.03762")
     assert r.status_code == 200
-    assert "Attention Is All You Need" in r.text
-    assert "What sits near this" not in r.text
+    assert f'hx-get="{NEAR}"' in r.text
+    vectors.assert_not_called()
+    search.assert_not_called()
+
+
+def test_a_crawler_asking_for_the_fragment_costs_nothing():
+    with patch.object(qdrant_svc, "get_paper_vectors") as vectors, TestClient(app) as c:
+        r = c.get(NEAR, headers={"User-Agent": "GPTBot/1.3"})
+    assert r.status_code == 200 and r.text == ""
+    vectors.assert_not_called()
+
+
+def test_a_dead_vector_store_costs_the_section_only():
+    async def boom(*args, **kwargs):
+        raise RuntimeError("qdrant down")
+    with patch.object(qdrant_svc, "get_paper_vectors", side_effect=boom), TestClient(app) as c:
+        r = c.get(NEAR)
+    assert r.status_code == 200 and r.text == ""
+
+
+async def test_only_a_few_lookups_run_at_once(monkeypatch):
+    """Two at most, so a burst leaves io workers free for a reader's search."""
+    from app.routers import paper as paper_router
+    monkeypatch.setattr(paper_router, "_near_gate", asyncio.Semaphore(paper_router._NEAR_AT_ONCE))
+    running = peak = 0
+
+    async def slow(arxiv_id, seen):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0.01)
+        running -= 1
+        return []
+    monkeypatch.setattr(paper_router, "_related", slow)
+    request = Request({"type": "http", "method": "GET", "path": NEAR, "query_string": b"",
+                       "headers": [(b"user-agent", b"Mozilla/5.0 Chrome/159.0 Safari/537.36")]})
+    await asyncio.gather(*(paper_router.near("1706.03762", request, user_id=None) for _ in range(8)))
+    assert peak == paper_router._NEAR_AT_ONCE
 
 
 def test_the_card_title_links_to_our_page():
@@ -226,7 +274,7 @@ def test_paper_page_records_timings():
             assert c.get("/p/1706.03762").status_code == 200
             body = c.get("/healthz/runtime").json()
     row = runtime_stats.timings()["paper_page"]
-    assert {"meta_ms", "related_ms", "total_ms"} <= set(row)
+    assert {"meta_ms", "total_ms"} <= set(row)
     assert "paper_page" in body["timings"]
 
 
