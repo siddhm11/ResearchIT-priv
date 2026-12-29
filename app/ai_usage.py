@@ -226,7 +226,8 @@ METRIC_LABELS = {"written": "written", "declined": "declined", "trimmed": "trimm
                  "points_dropped": "points dropped", "answer": "answered", "unanswerable": "not in paper",
                  "nosupport": "unsupported", "cap": "reader at cap", "error": "error", "quotes_kept": "quotes kept",
                  "quotes_dropped": "quotes dropped", "cites_dropped": "cites dropped", "reported": "reported",
-                 "no_text": "full text unavailable", "named": "named a paper", "none": "named none"}
+                 "no_text": "full text unavailable", "named": "named a paper", "none": "named none",
+                 "held": "held until the visitor is known to be a person", "held_again": "still not known, not written"}
 
 
 def _pct(part: float, whole: float) -> int | None:

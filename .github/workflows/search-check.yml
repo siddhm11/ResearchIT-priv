@@ -6,8 +6,8 @@
 # day instead of when a reader notices. Results are kept as a run artifact.
 #
 # Cost: ~6 minutes of Actions time a night (private repo: ~180 of the 2,000 free
-# minutes a month) and ~5 minutes of the Space's CPU at a quiet hour. About 80
-# of the searches call the Groq rewriter, well inside its free daily quota.
+# minutes a month) and ~5 minutes of the Space's CPU at a quiet hour. No Groq
+# calls: the Space skips the rewrite for this script (doc 06, 2026-12-30).
 #
 # Secret PREVIEW_TOKEN (the Space's owner token): makes these the owner's
 # searches, so /admin/readers and /admin/searches leave them out. Without it the

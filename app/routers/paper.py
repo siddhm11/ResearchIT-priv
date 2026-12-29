@@ -462,6 +462,27 @@ def canonical_arxiv_id(arxiv_id: str) -> str:
     return f"{sc.group(1)}/{sc.group(2)}" if sc else out
 
 
+def _may_generate(request: Request) -> bool:
+    """Whether this visitor may start a new model call on a paper page.
+
+    Groq's free tier is about 100 requests a day per model. Crawlers that pose
+    as a browser fetch these fragments too, and spent the whole allowance before
+    a reader arrived (doc 06, 2026-12-30). A person's browser reports in about
+    1.5 s after the page shows (app/routers/beacon.py).
+    """
+    return visitor_check.confirmed(request) or features.has_preview(request)
+
+
+def _wait_for_reader(request: Request, kind: str, arxiv_id: str, again: int, v: int = 1) -> HTMLResponse:
+    """A slot that asks for the fragment once more when the script has reported
+    in (static/app.js), or nothing when that second ask is still unconfirmed."""
+    ai_usage.count(kind, "held" if not again else "held_again")
+    if again:
+        return HTMLResponse("")
+    return templates.TemplateResponse(request, "partials/paper/wait_for_reader.html",
+                                      {"kind": kind, "arxiv_id": arxiv_id, "v": v})
+
+
 async def cached_explanation(paper: dict) -> str | None:
     """The plain-language summary already written for this paper, or None.
 
@@ -540,7 +561,7 @@ def paper_jsonld(paper: dict) -> dict:
 
 
 @router.get("/api/papers/{arxiv_id:path}/explain", response_class=HTMLResponse)
-async def explain(arxiv_id: str, request: Request, v: int = Query(default=1)):
+async def explain(arxiv_id: str, request: Request, v: int = Query(default=1), again: int = Query(default=0)):
     """Plain-language explanation of one paper.
 
     Fetched by htmx AFTER the page paints rather than rendered inline. The
@@ -551,6 +572,9 @@ async def explain(arxiv_id: str, request: Request, v: int = Query(default=1)):
 
     Shared across users and content-addressed, so the corpus warms itself: the
     second reader of a paper pays nothing.
+
+    A new one is written only for a browser whose script has reported in
+    (_may_generate); anyone else gets the stored one, or a slot that asks again.
     """
     paper = await _fetch_one(arxiv_id)
     if paper is None:
@@ -566,6 +590,12 @@ async def explain(arxiv_id: str, request: Request, v: int = Query(default=1)):
             return HTMLResponse(content="")
         partial = "partials/paper/explanation_body.html" if v == 2 else "partials/explanation.html"
         return templates.TemplateResponse(request, partial, {"explanation": text, "cached": True})
+    if not _may_generate(request):
+        text = await cached_explanation(paper)
+        if text:
+            partial = "partials/paper/explanation_body.html" if v == 2 else "partials/explanation.html"
+            return templates.TemplateResponse(request, partial, {"explanation": text, "cached": True})
+        return _wait_for_reader(request, "explain", arxiv_id, again, v)
     # Write the explanation from the whole abstract when it can be had within a
     # few seconds, rather than caching one written from a stump for everyone.
     if abstract_svc.is_truncated(abstract):
@@ -702,19 +732,28 @@ async def _known_paper(arxiv_id: str) -> dict | None:
 
 
 @router.get("/api/papers/{arxiv_id:path}/briefing", response_class=HTMLResponse)
-async def briefing(arxiv_id: str, request: Request):
+async def briefing(arxiv_id: str, request: Request, again: int = Query(default=0)):
     """The briefing fragment, or nothing.
 
     Generated once per paper version and cached. A reader waits at most
     BRIEFING_WAIT_S; past that the page shows nothing this time and the
     generation finishes in the background for the next visit. In shadow mode
-    it generates and stores, and always answers empty.
+    it generates and stores, and always answers empty. As with explain(), only
+    a browser whose script has reported in starts a new one.
     """
     if not features.active("BRIEFING") or bots.is_bot(request):
         return HTMLResponse("")                 # bots never start a model call
     paper = await _known_paper(arxiv_id)
     if paper is None:
         return HTMLResponse("")
+    if not _may_generate(request):
+        hit = await briefing_svc.stored(arxiv_id)
+        if hit is None:
+            return _wait_for_reader(request, "briefing", arxiv_id, again)
+        if hit[0] != "ok" or not features.visible("BRIEFING", request):
+            return HTMLResponse("")
+        return templates.TemplateResponse(request, "partials/paper/briefing.html", {
+            "briefing": hit[1], "paper_source": await paper_source_svc.get(arxiv_id)})
     work = asyncio.ensure_future(briefing_svc.get_or_generate(
         arxiv_id, paper.get("title") or "", paper.get("abstract") or ""))
     _pending_work.add(work)

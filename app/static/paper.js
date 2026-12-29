@@ -104,7 +104,7 @@
      no key, a timeout) or a failed request means the abstract is all there is. */
   document.body.addEventListener('htmx:afterSwap', function (e) {
     var t = e.target;
-    if (t && t.id === 'panel-plain' && !t.textContent.trim()) plainUnavailable();
+    if (t && t.id === 'panel-plain' && !t.textContent.trim() && !t.querySelector('[data-wait-reader]')) plainUnavailable();
   });
   ['htmx:responseError', 'htmx:sendError'].forEach(function (name) {
     document.body.addEventListener(name, function (e) {

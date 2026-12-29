@@ -179,7 +179,7 @@ def paper_for_query(q: str) -> str | None:
     return m.group(1) if m else None
 
 
-async def run_search(q: str, kind: str = "reader") -> tuple[list[dict], dict]:
+async def run_search(q: str, kind: str = "reader", use_rewrite: bool = True) -> tuple[list[dict], dict]:
     """One search from scratch: the ranked papers and the search's meta.
 
     Knows nothing about who asked, so its answer may be cached for everyone
@@ -193,7 +193,7 @@ async def run_search(q: str, kind: str = "reader") -> tuple[list[dict], dict]:
     # Hybrid semantic search (BGE-M3 + Qdrant dense + FTS5 keyword + RRF)
     try:
         arxiv_ids, search_meta = await hybrid_search_svc.search(
-            q.strip(), limit=ARXIV_MAX_RESULTS, return_meta=True, kind=kind
+            q.strip(), limit=ARXIV_MAX_RESULTS, return_meta=True, kind=kind, use_rewrite=use_rewrite
         )
     except Exception as e:
         print(f"[search] Hybrid search error: {e}")
@@ -302,8 +302,12 @@ async def search(
         search_meta["cached"] = True
         search_meta["total_time_ms"] = int((time.perf_counter() - start_time) * 1000)
     else:
-        papers, search_meta = await run_search(q)
-        cached = search_cache.put(q, papers, search_meta)
+        # Our own nightly check measures retrieval and ranking. Its 100 searches
+        # used to spend a model's whole daily allowance on rewrites (doc 06,
+        # 2026-12-30). Its answer is not kept, since a reader's would be rewritten.
+        check = analytics.is_synthetic(request)
+        papers, search_meta = await run_search(q, use_rewrite=not check)
+        cached = None if check else search_cache.put(q, papers, search_meta)
 
     # Phase 6.5 B1: one query_id per search request for per-feed CTR. A reader
     # coming back to the same cached results keeps the query_id they were shown

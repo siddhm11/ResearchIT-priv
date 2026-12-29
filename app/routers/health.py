@@ -478,7 +478,9 @@ async def healthz_deep():
     # Rewrite, the search overview and explanations all degrade silently by
     # design, so a retired model is invisible from the outside: Llama 3.3 70B
     # was shut down on 2026-08-16 and nothing noticed for seven weeks. "error"
-    # here means no configured model is served; the keepalive alerts on it.
+    # here means no configured model is served; the keepalive alerts on it by
+    # this block, not by `overall`. A used-up free allowance is "ok" with
+    # rate_limited true.
     try:
         from app import groq_svc
         results["services"]["llm"] = await loop.run_in_executor(
@@ -487,10 +489,13 @@ async def healthz_deep():
         results["services"]["llm"] = {"status": "error", "error": str(e)[:200]}
 
     # ── Overall status ───────────────────────────────────────────────────
+    # Whether the site works. The LLM features are optional, so their state is
+    # reported above but does not count here: an uptime monitor reads this, and
+    # it mailed "down" whenever Groq's daily allowance ran out (doc 06, 2026-12-30).
     all_ok = all(
         s.get("status") == "ok"
-        for s in results["services"].values()
-        if s.get("status") != "skipped"
+        for name, s in results["services"].items()
+        if name != "llm" and s.get("status") != "skipped"
     )
     results["overall"] = "healthy" if all_ok else "degraded"
 

@@ -429,7 +429,7 @@ def client_for(monkeypatch, mode):
 def test_switch_off_answers_nothing_and_calls_no_model(fake, monkeypatch):
     save_satnav()
     app, meta = client_for(monkeypatch, "off")
-    with meta, TestClient(app) as c:
+    with meta, TestClient(app, cookies={"rit_js": "1"}) as c:
         assert c.get(f"/api/papers/{AID}/briefing").text == ""
 
 
@@ -437,7 +437,7 @@ def test_shadow_generates_and_stores_but_shows_nothing(fake, monkeypatch):
     save_satnav()
     llm.fake_reply(good_reply)
     app, meta = client_for(monkeypatch, "shadow")
-    with meta, TestClient(app) as c:
+    with meta, TestClient(app, cookies={"rit_js": "1"}) as c:
         assert c.get(f"/api/papers/{AID}/briefing").text == ""
     assert asyncio.run(briefing_svc.cached(AID, PARSED.version))[0] == "ok"
 
@@ -446,12 +446,28 @@ def test_on_renders_the_briefing_with_links_to_each_passage(fake, monkeypatch):
     save_satnav()
     llm.fake_reply(good_reply)
     app, meta = client_for(monkeypatch, "on")
-    with meta, TestClient(app) as c:
+    with meta, TestClient(app, cookies={"rit_js": "1"}) as c:
         html = c.get(f"/api/papers/{AID}/briefing").text
     assert 'id="sec-things"' in html and 'id="sec-how"' in html and 'id="sec-use"' in html
     assert f'href="https://arxiv.org/html/{AID}v1#abstract"' in html
     assert "97%" not in html
     assert "Report a problem" in html
+
+
+def test_a_stored_briefing_is_shown_before_the_visitor_is_confirmed(fake, monkeypatch):
+    """Reading costs nothing, so only writing waits for the page's script."""
+    save_satnav()
+    llm.fake_reply(good_reply)
+    app, meta = client_for(monkeypatch, "on")
+    with meta, TestClient(app, cookies={"rit_js": "1"}) as c:
+        written = c.get(f"/api/papers/{AID}/briefing").text
+        c.cookies.clear()
+
+        async def never(*a):
+            raise AssertionError("an unconfirmed visitor started a generation")
+        monkeypatch.setattr(briefing_svc, "get_or_generate", never)
+        assert c.get(f"/api/papers/{AID}/briefing").text == written
+    assert 'id="sec-things"' in written
 
 
 def test_model_text_is_escaped(fake, monkeypatch):
@@ -465,7 +481,7 @@ def test_model_text_is_escaped(fake, monkeypatch):
 
     llm.fake_reply(evil)
     app, meta = client_for(monkeypatch, "on")
-    with meta, TestClient(app) as c:
+    with meta, TestClient(app, cookies={"rit_js": "1"}) as c:
         html = c.get(f"/api/papers/{AID}/briefing").text
     assert "<script>alert(1)</script>" not in html and "<img src=x" not in html
     assert "&lt;script&gt;" in html
@@ -474,7 +490,7 @@ def test_model_text_is_escaped(fake, monkeypatch):
 def test_an_unknown_paper_never_reaches_the_model(fake, monkeypatch):
     app, meta = client_for(monkeypatch, "on")
     llm.fake_reply(good_reply)
-    with meta, TestClient(app) as c:
+    with meta, TestClient(app, cookies={"rit_js": "1"}) as c:
         assert c.get("/api/papers/2609.99999/briefing").text == ""
     assert len(llm._fake_replies) == 1
 

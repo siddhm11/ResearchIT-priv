@@ -287,7 +287,7 @@ def test_explain_counts_cache_hits_and_misses():
         return "A plain summary."
 
     with meta, search, patch.object(groq_svc, "explain_paper", side_effect=fake_explain):
-        with TestClient(app) as c:
+        with TestClient(app, cookies={"rit_js": "1"}) as c:
             c.get("/api/papers/1706.03762/explain")
             c.get("/api/papers/1706.03762/explain")
     after = runtime_stats.counters()
@@ -362,7 +362,7 @@ def _cut_paper_client(monkeypatch, switch):
 def test_explain_waits_for_the_full_abstract(monkeypatch):
     meta, search, seen = _cut_paper_client(monkeypatch, "on")
     with meta, search:
-        with TestClient(app) as c:
+        with TestClient(app, cookies={"rit_js": "1"}) as c:
             r = c.get("/api/papers/1706.03762/explain")
             page = c.get("/p/1706.03762")
     assert r.status_code == 200 and "Plain words." in r.text
@@ -375,7 +375,7 @@ def test_explain_waits_for_the_full_abstract(monkeypatch):
 def test_with_full_abstracts_off_nothing_changes(monkeypatch):
     meta, search, seen = _cut_paper_client(monkeypatch, "off")
     with meta, search:
-        with TestClient(app) as c:
+        with TestClient(app, cookies={"rit_js": "1"}) as c:
             c.get("/api/papers/1706.03762/explain")
             page = c.get("/p/1706.03762")
     assert seen["explained_from"] == _STUMP

@@ -1,0 +1,13 @@
+{#
+  Nothing stored yet, and this browser's script has not reported in. static/app.js
+  fires "rit-reader" once it has, and the slot asks again; `again=1` answers with
+  the text or with nothing, never with another slot (routers/paper.py).
+#}
+{% if kind == "explain" and v == 2 %}
+<p class="tx-loading" data-msg="Writing a plain-language summary…" data-wait-reader
+   hx-get="/api/papers/{{ arxiv_id }}/explain?v=2&amp;again=1" hx-trigger="rit-reader"
+   hx-target="#panel-plain" hx-swap="innerHTML"></p>
+{% else %}
+<div {% if kind == "briefing" %}class="brief-slot" {% endif %}data-quiet data-wait-reader
+     hx-get="/api/papers/{{ arxiv_id }}/{{ kind }}?again=1" hx-trigger="rit-reader" hx-swap="outerHTML"></div>
+{% endif %}

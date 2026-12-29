@@ -150,7 +150,7 @@ def test_explain_generates_then_serves_from_cache():
 
     with patch.object(turso_svc, "fetch_metadata_batch", side_effect=_meta), \
          patch.object(groq_svc, "explain_paper", side_effect=fake_explain):
-        with TestClient(app) as c:
+        with TestClient(app, cookies={"rit_js": "1"}) as c:
             first = c.get("/api/papers/1706.03762/explain")
             second = c.get("/api/papers/1706.03762/explain")
 
@@ -171,7 +171,7 @@ def test_explain_renders_nothing_when_it_cannot_be_done_honestly():
     with patch.object(turso_svc, "fetch_metadata_batch", side_effect=_meta), \
          patch.object(groq_svc, "explain_paper", side_effect=refuse), \
          patch.object(db, "get_explanation", return_value=None):
-        with TestClient(app) as c:
+        with TestClient(app, cookies={"rit_js": "1"}) as c:
             r = c.get("/api/papers/1706.03762/explain")
 
     assert r.status_code == 200
@@ -186,7 +186,7 @@ def test_explanation_is_labelled_as_generated():
     with patch.object(turso_svc, "fetch_metadata_batch", side_effect=_meta), \
          patch.object(groq_svc, "explain_paper", side_effect=gen), \
          patch.object(db, "get_explanation", return_value=None):
-        with TestClient(app) as c:
+        with TestClient(app, cookies={"rit_js": "1"}) as c:
             r = c.get("/api/papers/1706.03762/explain")
 
     assert "Generated from the abstract" in r.text
@@ -210,7 +210,7 @@ def test_fallback_explanation_is_cached_under_actual_model(monkeypatch):
     result = llm_router.Generation("success", "A fallback explanation.", llm_router.DEFAULT_MODELS[1])
     with patch.object(turso_svc, "fetch_metadata_batch", side_effect=_meta), \
          patch.object(groq_svc, "explain_paper_result", return_value=result) as generate:
-        with TestClient(app) as c:
+        with TestClient(app, cookies={"rit_js": "1"}) as c:
             assert "fallback explanation" in c.get("/api/papers/1706.03762/explain").text
             assert "fallback explanation" in c.get("/api/papers/1706.03762/explain").text
         generate.assert_awaited_once()
@@ -240,7 +240,7 @@ def test_feed_cards_find_the_explanation_the_paper_page_wrote(monkeypatch):
 
         with patch.object(turso_svc, "fetch_metadata_batch", side_effect=meta), \
              patch.object(groq_svc, "explain_paper_result", return_value=result):
-            with TestClient(app) as c:
+            with TestClient(app, cookies={"rit_js": "1"}) as c:
                 assert text in c.get(f"/api/papers/{paper['arxiv_id']}/explain").text
         (card,) = asyncio.run(card_data.enrich([paper]))
         assert card["card_plain"] == text
