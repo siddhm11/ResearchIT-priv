@@ -1808,3 +1808,10 @@ produce a headline would break "never claim more than the data shows".
 **Supersedes:** in the 2026-12-16 (later) entry, the frame of the figure's own shape and the reason's two lines on wide screens.
 **Rationale:** The owner asked for the feed to be as easy to use as possible. Frames of different widths left a ragged right edge down the page, and the two-line reason pushed the title down. With this, the first paper of the 12-save test reader fits whole on a 390×844 phone screen, buttons included. No reader test has been run.
 **Action items:** none.
+
+### 2026-12-30 — A paper page never waits on the vector store
+
+**Decision:** "What sits near this" is its own fragment (`GET /api/papers/<id>/near`), loaded by the page's script after it paints. `GET /p/<id>` makes no Qdrant call. At most two of these lookups run at once (`paper._NEAR_AT_ONCE`), so they can hold no more than six of the io pool's twelve workers. A declared bot gets an empty fragment. The page's HTML is the same for everyone (no cloaking).
+**Supersedes:** the related papers rendered inside the page. Their links are therefore no longer in the HTML a crawler reads, and robots.txt keeps crawlers off `/api/`; papers are found through the sitemap, topic pages, reading lists and Lasting.
+**Rationale:** Each page ran two fan-outs over three shards, for crawlers as for people. On 27–28 Dec crawlers opened about 430,000 paper pages a day; on 29 Dec the lookup took p50 13.3 s, a shard that answers in milliseconds was waited on for 7 s, and the reader search median had gone from 3.8 s (21 Dec) to 7.9 s because it shares the pool. A cache would not help: crawlers open each paper about once.
+**Action items:** after deploying, compare `search.retrieval_time_ms`, `paper_page.total_ms` and `paper_near.total_ms` on `/healthz/runtime` with the numbers above. The cross-encoder (about 2 s a search) is then the largest part of a search.

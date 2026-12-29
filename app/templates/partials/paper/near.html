@@ -1,0 +1,20 @@
+{# "What sits near this", swapped in after the page paints (paper.near). #}
+<section class="brief" id="sec-near">
+  <h2 class="brief-h">What sits near this</h2>
+  <p class="near-note">Closest papers by meaning, not by your reading history.</p>
+  <ul class="near">
+    {% for rp in related %}
+      {% set ra = rp.authors | default("[]") | tojson_parse %}
+      {% if not ra and rp.authors %}{% set ra = rp.authors.split(", ") %}{% endif %}
+      {% set ry = (rp.year | string) if rp.year else (rp.published[:4] if rp.published else "") %}
+      <li>
+        <a class="tex" href="/p/{{ rp.arxiv_id }}">{{ rp.title }}</a>
+        <span class="m">
+          {{ ra[:2] | join(", ") }}{% if ra | length > 2 %} et al.{% endif %}
+          {% if ry %} · {{ ry }}{% endif %}
+          {% if rp.citation_count %} · {{ rp.citation_count | commafy }} cited{% endif %}
+        </span>
+      </li>
+    {% endfor %}
+  </ul>
+</section>

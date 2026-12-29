@@ -18,8 +18,9 @@ rather than cosmetic:
     session.
 
 GET /p/{arxiv_id}
-  Full metadata, the untruncated-where-possible abstract, save/dismiss, related
-  work drawn from the paper's own embedding, and per-paper card tags.
+  Full metadata, the untruncated-where-possible abstract, save/dismiss and
+  per-paper card tags. Related work, from the paper's own embedding, is its own
+  fragment (GET /api/papers/{arxiv_id}/near), loaded after the page paints.
 """
 from __future__ import annotations
 
@@ -80,6 +81,13 @@ async def _fetch_one(arxiv_id: str) -> dict | None:
         print(f"[paper] arXiv fallback failed for {arxiv_id}: {e}")
         return None
     return fallback.get(arxiv_id)
+
+
+# Lookups for "What sits near this" that may run at once. Each fans out to
+# every Qdrant shard, so two hold at most six of the io pool's twelve workers
+# and a reader's search always finds a free one.
+_NEAR_AT_ONCE = 2
+_near_gate = asyncio.Semaphore(_NEAR_AT_ONCE)
 
 
 async def _related(arxiv_id: str, seen: set[str]) -> list[dict]:
@@ -266,13 +274,8 @@ async def paper_page(
         except Exception as e:
             print(f"[paper] history log failed for {arxiv_id}: {e}")
 
-    t_related = time.perf_counter()
-    related = await _related(arxiv_id, set() if bot else us.all_seen(user_id))
-    related_ms = (time.perf_counter() - t_related) * 1000
-
     context = {
         "paper": paper,
-        "related": related,
         "reading": readability.assess(paper.get("abstract") or ""),
         "og_title": paper.get("title") or f"arXiv:{arxiv_id}",
         "og_description": _summary_for_card(paper),
@@ -287,7 +290,7 @@ async def paper_page(
     template = "paper.html"
     if features.visible("PAPER_PAGE_V2", request):
         template = "paper_v2.html"
-        context.update(await _v2_context(paper, related, request, back=back_link(request, sf, qid)))
+        context.update(await _v2_context(paper, request, back=back_link(request, sf, qid)))
     # The share card names the paper and carries its figure when one is saved
     # (app/share_cards.py); it replaced the bare first figure (share_image).
     if paper_source_svc.ID_PATTERN.match(arxiv_id):
@@ -303,7 +306,6 @@ async def paper_page(
     # replaced: /healthz/runtime reports p50/p95 of the last 200 visits.
     runtime_stats.record("paper_page", {
         "meta_ms": round(meta_ms, 1),
-        "related_ms": round(related_ms, 1),
         "total_ms": round((time.perf_counter() - t_start) * 1000, 1),
     })
     return resp
@@ -351,8 +353,7 @@ def back_link(request: Request, sf: str, qid: str) -> dict | None:
     return None
 
 
-async def _v2_context(paper: dict, related: list[dict], request: Request,
-                      *, back: dict | None) -> dict:
+async def _v2_context(paper: dict, request: Request, *, back: dict | None) -> dict:
     """What the redesigned page adds, from local reads only (never arXiv)."""
     arxiv_id = paper["arxiv_id"]
     source = None
@@ -394,8 +395,8 @@ async def _v2_context(paper: dict, related: list[dict], request: Request,
     hn = hn_svc.paper_block(arxiv_id) if features.visible(hn_svc.SWITCH_PAPER, request) else None
     if hn:
         outline.append(("sec-hn", "On Hacker News"))
-    if related:
-        outline.append(("sec-near", "What sits near this"))
+    # Fetched after paint; paper.js hides the link until the section arrives.
+    outline.append(("sec-near", "What sits near this"))
     ask_ctx, ask_suggested = {}, []
     if ask_visible:
         secs = (full or {}).get("sections", [])
@@ -654,6 +655,34 @@ async def code_link(arxiv_id: str, request: Request):
     return templates.TemplateResponse(request, "partials/paper/code_chip.html",
                                       {"repo": hf_papers_svc.github_repo(repo), "stars": stars})
 
+
+
+# ── What sits near this ──────────────────────────────────────────────────────
+
+@router.get("/api/papers/{arxiv_id:path}/near", response_class=HTMLResponse)
+async def near(arxiv_id: str, request: Request,
+               user_id: str | None = Cookie(default=None, alias=COOKIE_NAME)):
+    """The closest papers by meaning, or nothing.
+
+    Loaded after the page paints. It used to run inside the page itself: two
+    Qdrant fan-outs per paper page, most of them for crawlers, which filled the
+    io pool readers' searches wait on (29 Dec 2026: p50 13 s here, 5.7 s of
+    waiting in search). A crawler runs no script, so it never asks for this.
+    """
+    if bots.is_bot(request):
+        return HTMLResponse("")
+    seen: set[str] = set()
+    if user_id:
+        await us.ensure_loaded(user_id)
+        seen = us.all_seen(user_id)
+    t0 = time.perf_counter()
+    async with _near_gate:
+        related = await _related(arxiv_id, seen)
+    runtime_stats.record("paper_near", {"total_ms": round((time.perf_counter() - t0) * 1000, 1)})
+    if not related:
+        return HTMLResponse("")
+    name = "near" if features.visible("PAPER_PAGE_V2", request) else "near_cards"
+    return templates.TemplateResponse(request, f"partials/paper/{name}.html", {"related": related})
 
 
 # ── Briefing (three things, how it works, where you'd use this) ──────────────

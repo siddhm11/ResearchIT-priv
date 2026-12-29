@@ -107,6 +107,7 @@ PAPER_SUFFIX_LIMITS: dict[str, tuple[int, int]] = {
     "/explain": (60, 60),
     "/code": (60, 60),
     "/briefing": (60, 60),
+    "/near": (60, 60),
     "/report": (10, 60),
     "/ask": (20, 60),
 }
