@@ -880,13 +880,35 @@
     } catch (e) { /* a lost count never matters to the reader */ }
   }
 
+  /* A paper page writes a new summary or briefing only for a browser known to
+     run its script (routers/paper.py _may_generate). On a first visit that is
+     not known yet, so those slots wait here until the server has answered the
+     view report and set its cookie, then ask again, once each. */
+  var known = false;
+  function wake() {
+    if (!known || !window.htmx) return;
+    document.querySelectorAll('[data-wait-reader]').forEach(function (el) {
+      el.removeAttribute('data-wait-reader');
+      window.htmx.trigger(el, 'rit-reader');
+    });
+  }
+  document.addEventListener('htmx:afterSettle', wake);
+
+  /* The view report uses fetch, not sendBeacon, because it needs the answer. */
+  function report(obj) {
+    if (!window.fetch) { post(obj); return; }
+    var done = function () { known = true; wake(); };
+    fetch('/api/v', { method: 'POST', body: JSON.stringify(obj), keepalive: true, credentials: 'same-origin',
+                      headers: { 'Content-Type': 'application/json' } }).then(done, done);
+  }
+
   function view() {
     if (sent) return;
     sent = true;
     if (timer) { clearTimeout(timer); timer = null; }
     var utm = '';
     try { utm = new URLSearchParams(location.search).get('utm_source') || ''; } catch (e) { /* old browser */ }
-    post({ k: 'view', p: location.pathname, r: document.referrer || '', u: utm,
+    report({ k: 'view', p: location.pathname, r: document.referrer || '', u: utm,
            wd: navigator.webdriver === true ? 1 : 0 });
   }
 

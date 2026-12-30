@@ -211,15 +211,20 @@ def probe_models() -> dict:
         if not ok:
             _bench(model, _GONE_COOLDOWN_S, "not listed by Groq")
     ready = _ready_models()
+    benched = model_status()["benched"]
+    # Served by Groq but resting after a 429: the allowance is used up and comes
+    # back by itself, which is not a fault anyone has to fix.
+    limited = not ready and any(available.get(m) and b["reason"] == "rate limited" for m, b in benched.items())
     return {
         # Degraded but serving is still "ok": a fallback answering is the
         # chain doing its job. "primary_available" is the early warning.
-        "status": "ok" if ready else "error",
+        "status": "ok" if ready or limited else "error",
+        "rate_limited": limited,
         "configured": configured,
         "available": available,
         "primary_available": bool(configured) and available[configured[0]],
         "active": ready[0] if ready else None,
-        "benched": model_status()["benched"],
+        "benched": benched,
         "time_ms": int((time.perf_counter() - t0) * 1000),
     }
 
@@ -265,6 +270,28 @@ def _note_window(model: str, headers) -> None:
 def windows() -> dict[str, dict]:
     """A copy of the newest rate-limit headers per model."""
     return {m: dict(w) for m, w in _windows.items()}
+
+
+# Share of a model's daily requests that background writing leaves for readers.
+READER_RESERVE = 0.5
+
+
+def room_for_background() -> bool:
+    """Whether work nobody is waiting for may call Groq now.
+
+    Looks at the model the next call would use: the requests left in its newest
+    headers, plus what has come back since (Groq refills the daily allowance
+    evenly: 100 a day is one every 14m24s). A model not called yet is allowed.
+    """
+    ready = _ready_models()
+    if not ready:
+        return False
+    window = _windows.get(ready[0]) or {}
+    limit, left = window.get("requests_limit"), window.get("requests_left")
+    if not isinstance(limit, int) or not isinstance(left, int) or limit <= 0:
+        return True
+    left += (time.time() - window.get("at", time.time())) * limit / 86400
+    return left > limit * READER_RESERVE
 
 
 async def _run_logged(feature: str, fn, *args, chars_in: int = 0, subject: str | None = None) -> Completion:

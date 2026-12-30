@@ -83,7 +83,7 @@ def _healthy_everything_else(monkeypatch):
 @pytest.mark.parametrize(("served", "overall"), [
     (CHAIN, "healthy"),
     ([CHAIN[1]], "healthy"),
-    (["llama-3.3-70b-versatile"], "degraded"),
+    (["llama-3.3-70b-versatile"], "healthy"),      # the site works; the llm block carries the alarm
 ])
 def test_deep_health_includes_llm(monkeypatch, served, overall):
     _healthy_everything_else(monkeypatch)

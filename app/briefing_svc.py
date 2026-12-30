@@ -342,6 +342,14 @@ async def cached(arxiv_id: str, version: str, n_paragraphs: int = 0) -> tuple[st
     return status, briefing
 
 
+async def stored(arxiv_id: str) -> tuple[str, dict] | None:
+    """The briefing already held for this paper, reading only: no fetch, no model."""
+    source = await paper_source_svc.get(arxiv_id)
+    if source is None or not source.ok:
+        return None
+    return await cached(arxiv_id, source.version, source.n_paragraphs)
+
+
 async def _store(arxiv_id: str, version: str, status: str, briefing: dict, model: str) -> None:
     async with aiosqlite.connect(config.DB_PATH) as conn:
         await conn.execute(

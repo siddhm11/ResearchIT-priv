@@ -229,10 +229,10 @@ def test_explain_v2_returns_only_the_summary_body(page, monkeypatch):
         return "A plain summary with <b>tags</b>."
 
     monkeypatch.setattr(groq_svc, "explain_paper", fake)
-    body = get("/api/papers/2609.31507/explain?v=2").text
+    body = get("/api/papers/2609.31507/explain?v=2", {"rit_js": "1"}).text
     assert 'class="tx-body tex"' in body and "explain-label" not in body
     assert "&lt;b&gt;tags&lt;/b&gt;" in body
-    classic = get("/api/papers/2609.31507/explain").text
+    classic = get("/api/papers/2609.31507/explain", {"rit_js": "1"}).text
     assert "In plain terms" in classic
 
 

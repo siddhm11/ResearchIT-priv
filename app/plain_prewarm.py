@@ -12,7 +12,8 @@ opened yet, fell back to abstracts. Every INTERVAL_S this writes lines for:
 Skips papers already explained under any configured model, uses the full
 abstract when it can be had (as the paper page does), and stops at DAILY_MAX
 lines a day (PLAIN_PREWARM_DAILY; 0 turns it off) and after three failed calls
-in a row, so Groq's free daily quota stays for readers. Lines are stored with
+in a row, so Groq's free daily quota stays for readers, and pauses
+while half a model's daily requests are gone (groq_svc.room_for_background). Lines are stored with
 db.save_explanation, content-addressed and replicated like the paper page's.
 
 The same cap also pays for one-sentence takeaways (app/takeaways.py), the line
@@ -117,7 +118,7 @@ async def write_takeaways(ids: list[str]) -> int:
     meta = await turso_svc.fetch_metadata_batch(ids) if ids and _left() > 0 else {}
     written, failures = 0, 0
     for aid in ids:
-        if _left() <= 0 or failures >= 3:
+        if _left() <= 0 or failures >= 3 or not groq_svc.room_for_background():
             break
         paper = meta.get(aid)
         if not paper or not paper.get("abstract"):
@@ -154,7 +155,7 @@ async def run_once() -> int:
     meta = await turso_svc.fetch_metadata_batch(ids) if ids else {}
     written, failures = 0, 0
     for aid in ids:
-        if _left() <= 0 or failures >= 3:
+        if _left() <= 0 or failures >= 3 or not groq_svc.room_for_background():
             break
         paper = meta.get(aid)
         if not paper or not paper.get("abstract"):

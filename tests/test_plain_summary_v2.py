@@ -158,7 +158,7 @@ async def clean_explanations():
 def test_a_leaking_reply_is_never_shown_or_cached(monkeypatch, clean_explanations):
     _routed(monkeypatch, AUDIT_LEAK)
     with patch.object(turso_svc, "fetch_metadata_batch", side_effect=_meta):
-        with TestClient(app) as c:
+        with TestClient(app, cookies={"rit_js": "1"}) as c:
             r = c.get(f"/api/papers/{PAPER['arxiv_id']}/explain")
     assert r.status_code == 200
     assert r.text.strip() == ""
