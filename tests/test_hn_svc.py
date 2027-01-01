@@ -341,7 +341,7 @@ async def test_a_reader_with_interests_gets_the_closest_first(world, monkeypatch
     assert 'href="/trending/lasting"' in everything             # the way back to "Closest to you"
 
 
-async def test_fields_and_years_filter_the_list_and_links_keep_them(world, monkeypatch):
+async def test_fields_and_years_filter_the_list_and_links_keep_them(world, monkeypatch, in_2026):
     monkeypatch.setenv("HN_LASTING", "on")
     async with client() as c:
         ai = (await c.get("/trending/lasting?field=ai&year=2015-2019")).text

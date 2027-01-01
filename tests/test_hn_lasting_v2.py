@@ -295,7 +295,7 @@ async def test_the_page_shows_the_chart_this_week_quotes_and_the_story(world2, m
     assert [e["position"] for e in rows if e["policy_id"] == "hn_lasting_week_v1"] == [0, 1]
 
 
-async def test_the_chart_and_this_week_stay_off_filtered_and_later_pages(world2):
+async def test_the_chart_and_this_week_stay_off_filtered_and_later_pages(world2, in_2026):
     async with client() as c:
         physics = (await c.get("/trending/lasting?field=math")).text
         comebacks = (await c.get("/trending/lasting?view=comebacks")).text
@@ -308,7 +308,7 @@ async def test_the_chart_and_this_week_stay_off_filtered_and_later_pages(world2)
     assert "Back on HN this week" not in physics_only            # narrowed like the list: no physics paper this week
 
 
-async def test_the_filters_are_three_menus_on_one_line_and_say_what_is_chosen(world2):
+async def test_the_filters_are_three_menus_on_one_line_and_say_what_is_chosen(world2, in_2026):
     async with client() as c:
         html = (await c.get("/trending/lasting?field=math&year=before-2015")).text
     assert html.count('<details class="hn-menu">') == 3

@@ -26,13 +26,14 @@ import re
 # Ordered: the first class with a matching token wins. Tokens are matched
 # case-insensitively as substrings, so "Googlebot-Image" counts as Googlebot.
 # Sources: developers.openai.com/api/docs/bots, support.claude.com/en/articles/8896518,
+# developers.facebook.com/docs/sharing/webmasters/web-crawlers, developer.amazon.com/amazonbot,
 # docs.perplexity.ai (crawlers), support.claude.com/en/articles/18234133 (Claude-Agent).
 CLASSES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("user_fetch", ("ChatGPT-User", "Claude-User", "Claude-Agent", "Perplexity-User",
-                    "MistralAI-User", "DuckAssistBot")),
+                    "MistralAI-User", "DuckAssistBot", "meta-externalfetcher", "Amzn-User")),
     ("search", ("OAI-SearchBot", "Claude-SearchBot", "PerplexityBot", "Googlebot", "Google-InspectionTool",
                 "bingbot", "BingPreview", "Applebot", "DuckDuckBot", "YandexBot", "Baiduspider",
-                "Amazonbot", "YouBot", "PetalBot", "Bravebot")),
+                "Amazonbot", "Amzn-SearchBot", "meta-webindexer", "YouBot", "PetalBot", "Bravebot")),
     ("training", ("GPTBot", "ClaudeBot", "anthropic-ai", "CCBot", "Google-Extended", "Applebot-Extended",
                   "Bytespider", "meta-externalagent", "cohere-ai", "Diffbot", "Timpibot")),
     ("preview", ("Slackbot", "Twitterbot", "facebookexternalhit", "LinkedInBot", "Discordbot",
@@ -47,8 +48,39 @@ _GENERIC = re.compile(r"bot[/;)_-]|(?<![a-z])bot\b|crawl|spider|slurp|fetcher|py
 _LOWER = tuple((cls, tuple((t, t.lower()) for t in tokens)) for cls, tokens in CLASSES)
 
 
+# What an unlisted bot calls itself. 1.8 million paper pages in a week were filed
+# as "other" and nothing said whose they were (doc 06, 2027-01-02).
+_URLS = re.compile(r"\+?https?://\S+|\S+@\S+", re.IGNORECASE)
+_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
+_BROWSER_WORDS = frozenset(
+    "mozilla applewebkit khtml like gecko chrome safari version mobile compatible windows nt win64 x64 macintosh "
+    "intel mac os linux x11 u en-us en android iphone cpu".split())
+_BARE = frozenset(("bot", "robot", "crawler", "spider", "fetcher"))
+NAME_CHARS = 40
+MAX_NAMES = 60                    # a script can send any name; past this it is "other"
+_names: set[str] = set()
+
+
+def own_name(user_agent: str) -> str:
+    """The product name in an unlisted bot's User-Agent ("AhrefsBot"), or "other"."""
+    words = [w.strip("._-") for w in _TOKEN.findall(_URLS.sub(" ", user_agent))]
+    words = [w for w in words if w and w.lower() not in _BROWSER_WORDS]
+    pick = next((i for i, w in enumerate(words) if _GENERIC.search(w + "/")), 0)
+    if not words:
+        return "other"
+    name = words[pick]
+    if name.lower() in _BARE and pick:
+        name = f"{words[pick - 1]}-{name}"           # "Acme Crawler/1.0"
+    name = name[:NAME_CHARS]
+    if name not in _names:
+        if len(_names) >= MAX_NAMES:
+            return "other"
+        _names.add(name)
+    return name
+
+
 def identify(user_agent: str | None) -> tuple[str, str] | None:
-    """(class, name) for a known bot, ("other", "other") for an unknown one, None for a person.
+    """(class, name) for a known bot, ("other", its own name) for an unlisted one, None for a person.
 
     The name is the matched token as written above, so counts group by product
     ("Googlebot", not every version string). An empty User-Agent is a script.
@@ -62,7 +94,7 @@ def identify(user_agent: str | None) -> tuple[str, str] | None:
             if token in low:
                 return (cls, name)
     if _GENERIC.search(ua):
-        return ("other", "other")
+        return ("other", own_name(ua))
     return None
 
 

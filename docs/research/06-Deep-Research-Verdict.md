@@ -1822,3 +1822,10 @@ produce a headline would break "never claim more than the data shows".
 **Supersedes:** the `llm` block marking the deployment degraded (2026-10-04).
 **Rationale:** Groq's free tier now gives about 100 requests a day per model. Crawlers posing as browsers fetched these fragments day and night (1,452 briefing papers in the history, 5 of them opened again), and on 28 Dec 100 of the check's 105 rewrites found no model available. The uptime monitor reads `overall` and mailed "down" each time the allowance ran out while every page worked.
 **Action items:** the check now measures search without the LLM, which is what it was mostly measuring already; the rewrite's effect needs its own replay (`scripts/embedding_eval`). Watch "held" on `/admin/ai`.
+
+### 2027-01-02 — Every bot is counted under the name it gives
+
+**Decision:** An unlisted bot is counted as `bot:other:<its own name>:<page>` instead of `bot:other:other`, at most 60 names per restart (`bots.own_name`). `meta-webindexer` and `Amzn-SearchBot` are listed as search crawlers, `meta-externalfetcher` and `Amzn-User` as assistants. Counting only: no one is blocked and every page stays the same for everyone. A name is what the bot claims, not proof.
+**Supersedes:** nothing.
+**Rationale:** From 9 Dec to 1 Jan, 3.09 million paper pages were filed as "other". A 42-minute log sample had 9,897 opens of 9,833 different papers spread over every year, which is one or more crawlers copying the library, and nothing recorded which.
+**Action items:** a day after deploying, read the names on `/admin/visibility`, then let the owner decide per bot (robots.txt first).

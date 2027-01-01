@@ -188,3 +188,20 @@ def _clients_are_browsers():
         yield
     finally:
         hc.USER_AGENT = original
+
+
+@pytest.fixture
+def in_2026(monkeypatch):
+    """Hacker News pages as they read in December 2026: the year menu's groups
+    (2015-2019, 2020-2022) move with the calendar, and so did these tests."""
+    from datetime import datetime
+
+    from app import hn_svc
+    from app.routers import trending
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 15, tzinfo=tz)
+    monkeypatch.setattr(hn_svc, "datetime", Frozen)
+    monkeypatch.setattr(trending, "datetime", Frozen)
