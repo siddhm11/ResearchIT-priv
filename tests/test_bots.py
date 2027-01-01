@@ -52,8 +52,15 @@ PID = "2005.11401"
     (SLACK, ("preview", "Slackbot")),
     ("Twitterbot/1.0", ("preview", "Twitterbot")),
     ("facebookexternalhit/1.1", ("preview", "facebookexternalhit")),
-    ("Mozilla/5.0 (compatible; SemrushBot/7~bl)", ("other", "other")),
-    ("python-requests/2.32", ("other", "other")),
+    ("Mozilla/5.0 (compatible; SemrushBot/7~bl)", ("other", "SemrushBot")),
+    ("python-requests/2.32", ("other", "python-requests")),
+    ("meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)", ("search", "meta-webindexer")),
+    ("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Amzn-SearchBot/0.1) Chrome/119.0 Safari/537.36",
+     ("search", "Amzn-SearchBot")),
+    ("Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)", ("other", "AhrefsBot")),
+    ("Mozilla/5.0 (compatible; Barkrowler/0.9; +https://babbar.tech/crawler)", ("other", "Barkrowler")),
+    ("Mozilla/5.0 (X11; Linux x86_64) Chrome/120 Safari/537.36 (Acme Crawler/1.0)", ("other", "Acme-Crawler")),
+    ("curl/8.4.0", ("other", "curl")),
     ("", ("other", "empty")),
     (None, ("other", "empty")),
     (SAFARI, None),
@@ -380,3 +387,12 @@ async def test_compare_lists_ourselves_and_sources_every_row():
     assert r.status_code == 200 and "Where ResearchIT falls short" in r.text
     assert all(row["source"] for row in pages.COMPARE)
     assert r.text.count("<tr") == len(pages.COMPARE) + 1
+
+
+def test_made_up_names_cannot_flood_the_counts(monkeypatch):
+    """Each name becomes a stored count, so the number of names is capped."""
+    monkeypatch.setattr(bots, "_names", set())
+    got = {bots.identify(f"Thing{i}Bot/1.0")[1] for i in range(500)}
+    assert len(got) == bots.MAX_NAMES + 1 and "other" in got
+    name = bots.identify("a:b|<script>Bot/1 " + "x" * 300)[1]
+    assert ":" not in name and "<" not in name and len(name) <= bots.NAME_CHARS

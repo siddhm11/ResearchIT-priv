@@ -17,6 +17,7 @@ What must hold:
 - the chart's data is every listed lasting paper, stacked by first link, and
   its endpoint answers only with the switch on.
 """
+import re
 import json
 import sqlite3
 from datetime import datetime, timezone
@@ -303,12 +304,13 @@ async def test_the_chart_and_this_week_stay_off_filtered_and_later_pages(world2)
         physics_only = (await c.get("/trending/lasting?field=physics")).text
     assert 'class="hn-strata"' not in physics and 'class="hn-strata"' not in comebacks
     assert "A Paper That Came Back" in physics and "Back on HN this week" in physics
-    assert "back after 12" in comebacks and "pol=hn_lasting_comebacks_v1" in comebacks
+    assert re.search(r"back after 1\d(\.\d)? years", comebacks)        # grows with the calendar
+    assert "pol=hn_lasting_comebacks_v1" in comebacks
     assert "Back on HN this week" not in saved
     assert "Back on HN this week" not in physics_only            # narrowed like the list: no physics paper this week
 
 
-async def test_the_filters_are_three_menus_on_one_line_and_say_what_is_chosen(world2):
+async def test_the_filters_are_three_menus_on_one_line_and_say_what_is_chosen(world2, in_2026):
     async with client() as c:
         html = (await c.get("/trending/lasting?field=math&year=before-2015")).text
     assert html.count('<details class="hn-menu">') == 3
