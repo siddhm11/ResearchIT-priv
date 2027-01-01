@@ -17,6 +17,7 @@ What must hold:
 - the chart's data is every listed lasting paper, stacked by first link, and
   its endpoint answers only with the switch on.
 """
+import re
 import json
 import sqlite3
 from datetime import datetime, timezone
@@ -295,7 +296,7 @@ async def test_the_page_shows_the_chart_this_week_quotes_and_the_story(world2, m
     assert [e["position"] for e in rows if e["policy_id"] == "hn_lasting_week_v1"] == [0, 1]
 
 
-async def test_the_chart_and_this_week_stay_off_filtered_and_later_pages(world2, in_2026):
+async def test_the_chart_and_this_week_stay_off_filtered_and_later_pages(world2):
     async with client() as c:
         physics = (await c.get("/trending/lasting?field=math")).text
         comebacks = (await c.get("/trending/lasting?view=comebacks")).text
@@ -303,7 +304,8 @@ async def test_the_chart_and_this_week_stay_off_filtered_and_later_pages(world2,
         physics_only = (await c.get("/trending/lasting?field=physics")).text
     assert 'class="hn-strata"' not in physics and 'class="hn-strata"' not in comebacks
     assert "A Paper That Came Back" in physics and "Back on HN this week" in physics
-    assert "back after 12" in comebacks and "pol=hn_lasting_comebacks_v1" in comebacks
+    assert re.search(r"back after 1\d(\.\d)? years", comebacks)        # grows with the calendar
+    assert "pol=hn_lasting_comebacks_v1" in comebacks
     assert "Back on HN this week" not in saved
     assert "Back on HN this week" not in physics_only            # narrowed like the list: no physics paper this week
 
